@@ -2,10 +2,12 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelType,
   Client,
   EmbedBuilder,
   GatewayIntentBits,
   ModalBuilder,
+  PermissionFlagsBits,
   REST,
   Routes,
   SlashCommandBuilder,
@@ -22,8 +24,68 @@ for (const name of required) {
 const apiBase = (process.env.API_BASE_URL || 'http://127.0.0.1:3000/api').replace(/\/$/, '');
 const pendingRegistrations = new Map();
 const commands = [
+  new SlashCommandBuilder().setName('help').setDescription('Show available ProNoobs bot commands.'),
   new SlashCommandBuilder().setName('register').setDescription('Register your team for an open tournament.'),
   new SlashCommandBuilder().setName('team').setDescription('View and manage your ProNoobs team.'),
+  new SlashCommandBuilder()
+    .setName('admin')
+    .setDescription('Admin-only tournament, team, registration, and player controls.')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
+    .addSubcommandGroup((group) => group.setName('tournament').setDescription('Manage tournaments.')
+      .addSubcommand((subcommand) => subcommand.setName('list').setDescription('List tournaments and their statuses.'))
+      .addSubcommand((subcommand) => subcommand.setName('create').setDescription('Create a tournament.')
+        .addStringOption((option) => option.setName('name').setDescription('Tournament name.').setMaxLength(120).setRequired(true))
+        .addStringOption((option) => option.setName('status').setDescription('Initial status.').addChoices(
+          { name: 'Upcoming', value: 'upcoming' },
+          { name: 'Registration open', value: 'registration_open' },
+        ))
+        .addStringOption((option) => option.setName('description').setDescription('Short tournament description.').setMaxLength(500))
+        .addStringOption((option) => option.setName('starts_at').setDescription('Start time in ISO 8601, e.g. 2026-12-20T16:00:00Z.'))
+        .addStringOption((option) => option.setName('deadline').setDescription('Registration deadline in ISO 8601.'))
+        .addIntegerOption((option) => option.setName('max_teams').setDescription('Maximum number of teams.').setMinValue(1)))
+      .addSubcommand((subcommand) => subcommand.setName('update').setDescription('Update a tournament.')
+        .addIntegerOption((option) => option.setName('id').setDescription('Tournament ID.').setMinValue(1).setRequired(true))
+        .addStringOption((option) => option.setName('name').setDescription('New tournament name.').setMaxLength(120))
+        .addStringOption((option) => option.setName('status').setDescription('New status.').addChoices(
+          { name: 'Upcoming', value: 'upcoming' },
+          { name: 'Registration open', value: 'registration_open' },
+          { name: 'In progress', value: 'in_progress' },
+          { name: 'Completed', value: 'completed' },
+          { name: 'Cancelled', value: 'cancelled' },
+        ))
+        .addStringOption((option) => option.setName('description').setDescription('New description.').setMaxLength(500))
+        .addStringOption((option) => option.setName('starts_at').setDescription('New start time in ISO 8601.'))
+        .addStringOption((option) => option.setName('deadline').setDescription('New deadline in ISO 8601.'))
+        .addIntegerOption((option) => option.setName('max_teams').setDescription('New team limit.').setMinValue(1))))
+    .addSubcommandGroup((group) => group.setName('team').setDescription('View teams.')
+      .addSubcommand((subcommand) => subcommand.setName('list').setDescription('List teams and roster sizes.'))
+      .addSubcommand((subcommand) => subcommand.setName('view').setDescription('View a team roster.')
+        .addIntegerOption((option) => option.setName('id').setDescription('Team ID.').setMinValue(1).setRequired(true))))
+    .addSubcommandGroup((group) => group.setName('registration').setDescription('Manage tournament registrations.')
+      .addSubcommand((subcommand) => subcommand.setName('list').setDescription('List registrations for a tournament.')
+        .addIntegerOption((option) => option.setName('tournament_id').setDescription('Tournament ID.').setMinValue(1).setRequired(true)))
+      .addSubcommand((subcommand) => subcommand.setName('add').setDescription('Register an existing team.')
+        .addIntegerOption((option) => option.setName('tournament_id').setDescription('Tournament ID.').setMinValue(1).setRequired(true))
+        .addIntegerOption((option) => option.setName('team_id').setDescription('Team ID.').setMinValue(1).setRequired(true)))
+      .addSubcommand((subcommand) => subcommand.setName('status').setDescription('Change a registration status.')
+        .addIntegerOption((option) => option.setName('registration_id').setDescription('Registration ID.').setMinValue(1).setRequired(true))
+        .addStringOption((option) => option.setName('status').setDescription('New status.').setRequired(true).addChoices(
+          { name: 'Pending', value: 'pending' },
+          { name: 'Approved', value: 'approved' },
+          { name: 'Rejected', value: 'rejected' },
+          { name: 'Withdrawn', value: 'withdrawn' },
+        ))))
+    .addSubcommandGroup((group) => group.setName('player').setDescription('Update player records.')
+      .addSubcommand((subcommand) => subcommand.setName('update').setDescription('Update a player name, MMR, or linked IDs.')
+        .addIntegerOption((option) => option.setName('id').setDescription('Player ID.').setMinValue(1).setRequired(true))
+        .addStringOption((option) => option.setName('display_name').setDescription('New Dota name.').setMaxLength(120))
+        .addIntegerOption((option) => option.setName('mmr').setDescription('New MMR.').setMinValue(0))
+        .addStringOption((option) => option.setName('discord_id').setDescription('Discord user ID.'))
+        .addStringOption((option) => option.setName('steam_id').setDescription('Steam ID.'))))
+    .addSubcommandGroup((group) => group.setName('panel').setDescription('Publish the public registration message.')
+      .addSubcommand((subcommand) => subcommand.setName('setup').setDescription('Post a persistent registration button in a channel.')
+        .addChannelOption((option) => option.setName('channel').setDescription('Text channel for the registration panel.')
+          .addChannelTypes(ChannelType.GuildText).setRequired(true)))),
 ];
 
 async function api(path, options = {}) {
@@ -57,6 +119,188 @@ function teamEmbed(team) {
     .setTitle(team.name)
     .setDescription(`${team.memberCount}/${team.maxMembers} players${team.recruiting ? ' · recruiting' : ''}\n\n${rosterText(team)}`)
     .setColor(0x5865f2);
+}
+
+function isAdmin(interaction) {
+  return Boolean(interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ||
+    interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild));
+}
+
+function parseIsoDate(value, label) {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error(`${label} must be a valid ISO 8601 date/time.`);
+  return date.toISOString();
+}
+
+function safeText(value, maxLength = 500) {
+  return String(value ?? '').replace(/[\r\n]+/g, ' ').slice(0, maxLength);
+}
+
+function helpMessage() {
+  return [
+    '**ProNoobs bot commands**',
+    '`/register` — choose an open tournament and register your team.',
+    'Click **Start registration** in the register channel to begin without a slash command.',
+    '`/team` — view your captain team and add an unlinked teammate.',
+    '`/help` — show this command list.',
+    '',
+    '**Server admins** (Manage Server or Administrator)',
+    '`/admin tournament list|create|update` — create and manage tournaments.',
+    '`/admin team list|view` — inspect teams and rosters.',
+    '`/admin registration list|add|status` — review and manage entries.',
+    '`/admin player update` — correct a player record.',
+    '`/admin panel setup` — post the persistent registration button in a channel.',
+  ].join('\n');
+}
+
+async function beginRegistration(interaction) {
+  await interaction.deferReply({ ephemeral: true });
+  const tournaments = await api('/discord/tournaments/open');
+  if (!tournaments.length) {
+    await interaction.editReply('There are no open tournaments right now. Check the tournament announcements and try again later.');
+    return;
+  }
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('register:tournament')
+    .setPlaceholder('Choose an open tournament')
+    .addOptions(tournaments.slice(0, 25).map((tournament) => ({
+      label: tournament.name.slice(0, 100),
+      description: tournament.spotsRemaining === null
+        ? 'Registration is open'
+        : `${tournament.spotsRemaining} spots remaining`.slice(0, 100),
+      value: String(tournament.id),
+    })));
+  await interaction.editReply({
+    content: 'Choose a tournament to continue.',
+    components: [new ActionRowBuilder().addComponents(select)],
+  });
+}
+
+async function runAdminCommand(interaction) {
+  if (!isAdmin(interaction)) {
+    await interaction.reply({ content: 'This command is limited to server admins with Manage Server or Administrator permission.', ephemeral: true });
+    return;
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+  const group = interaction.options.getSubcommandGroup();
+  const subcommand = interaction.options.getSubcommand();
+
+  if (group === 'tournament' && subcommand === 'list') {
+    const tournaments = await api('/tournaments');
+    if (!tournaments.length) return interaction.editReply('No tournaments exist yet. Create the first one with `/admin tournament create`.');
+    const lines = tournaments.slice(0, 25).map((tournament) => {
+      const deadline = tournament.registration_deadline
+        ? ` · deadline ${new Date(tournament.registration_deadline).toISOString()}` : '';
+      return `**#${tournament.id} ${safeText(tournament.name, 100)}** — \`${tournament.status}\`${deadline}`;
+    });
+    return interaction.editReply({ content: lines.join('\n').slice(0, 1900), allowedMentions: { parse: [] } });
+  }
+
+  if (group === 'tournament' && subcommand === 'create') {
+    const payload = {
+      name: interaction.options.getString('name', true),
+      description: interaction.options.getString('description') || '',
+      status: interaction.options.getString('status') || 'upcoming',
+      startsAt: parseIsoDate(interaction.options.getString('starts_at'), 'Start time') || null,
+      registrationDeadline: parseIsoDate(interaction.options.getString('deadline'), 'Registration deadline') || null,
+      maxTeams: interaction.options.getInteger('max_teams'),
+    };
+    const tournament = await api('/tournaments', { method: 'POST', body: JSON.stringify(payload) });
+    return interaction.editReply(`Created tournament **#${tournament.id} ${safeText(tournament.name, 100)}** with status \`${tournament.status}\`. Use \`/admin tournament update\` to open registration when ready.`);
+  }
+
+  if (group === 'tournament' && subcommand === 'update') {
+    const id = interaction.options.getInteger('id', true);
+    const payload = {};
+    const name = interaction.options.getString('name');
+    const description = interaction.options.getString('description');
+    const status = interaction.options.getString('status');
+    const startsAt = interaction.options.getString('starts_at');
+    const deadline = interaction.options.getString('deadline');
+    const maxTeams = interaction.options.getInteger('max_teams');
+    if (name !== null) payload.name = name;
+    if (description !== null) payload.description = description;
+    if (status !== null) payload.status = status;
+    if (startsAt !== null) payload.startsAt = parseIsoDate(startsAt, 'Start time');
+    if (deadline !== null) payload.registrationDeadline = parseIsoDate(deadline, 'Registration deadline');
+    if (maxTeams !== null) payload.maxTeams = maxTeams;
+    if (!Object.keys(payload).length) return interaction.editReply('Choose at least one field to update.');
+    const tournament = await api(`/tournaments/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+    return interaction.editReply(`Updated tournament **#${tournament.id} ${safeText(tournament.name, 100)}**. Status: \`${tournament.status}\`.`);
+  }
+
+  if (group === 'team' && subcommand === 'list') {
+    const teams = await api('/teams');
+    if (!teams.length) return interaction.editReply('No teams exist yet.');
+    const lines = teams.slice(0, 25).map((team) => `**#${team.id} ${safeText(team.name, 100)}** — ${team.memberCount}/5 players`);
+    return interaction.editReply({ content: lines.join('\n').slice(0, 1900), allowedMentions: { parse: [] } });
+  }
+
+  if (group === 'team' && subcommand === 'view') {
+    const team = await api(`/teams/${interaction.options.getInteger('id', true)}`);
+    return interaction.editReply({ embeds: [teamEmbed(team)], allowedMentions: { parse: [] } });
+  }
+
+  if (group === 'registration' && subcommand === 'list') {
+    const tournamentId = interaction.options.getInteger('tournament_id', true);
+    const registrations = await api(`/tournaments/${tournamentId}/registrations`);
+    if (!registrations.length) return interaction.editReply(`No registrations for tournament #${tournamentId}.`);
+    const lines = registrations.slice(0, 25).map((registration) =>
+      `**#${registration.id} ${safeText(registration.team_name, 100)}** — \`${registration.status}\` (team #${registration.team_id})`,
+    );
+    return interaction.editReply({ content: lines.join('\n').slice(0, 1900), allowedMentions: { parse: [] } });
+  }
+
+  if (group === 'registration' && subcommand === 'add') {
+    const tournamentId = interaction.options.getInteger('tournament_id', true);
+    const teamId = interaction.options.getInteger('team_id', true);
+    const registration = await api(`/tournaments/${tournamentId}/registrations`, {
+      method: 'POST', body: JSON.stringify({ teamId }),
+    });
+    return interaction.editReply(`Registered team #${teamId} for tournament #${tournamentId}. Status: \`${registration.status}\`.`);
+  }
+
+  if (group === 'registration' && subcommand === 'status') {
+    const id = interaction.options.getInteger('registration_id', true);
+    const status = interaction.options.getString('status', true);
+    const registration = await api(`/registrations/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+    return interaction.editReply(`Registration #${registration.id} is now \`${registration.status}\`.`);
+  }
+
+  if (group === 'player' && subcommand === 'update') {
+    const id = interaction.options.getInteger('id', true);
+    const payload = {};
+    const displayName = interaction.options.getString('display_name');
+    const mmr = interaction.options.getInteger('mmr');
+    const discordId = interaction.options.getString('discord_id');
+    const steamId = interaction.options.getString('steam_id');
+    if (displayName !== null) payload.displayName = displayName;
+    if (mmr !== null) payload.mmr = mmr;
+    if (discordId !== null) payload.discordId = discordId;
+    if (steamId !== null) payload.steamId = steamId;
+    if (!Object.keys(payload).length) return interaction.editReply('Choose at least one player field to update.');
+    const player = await api(`/players/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+    return interaction.editReply(`Updated player **#${player.id} ${safeText(player.display_name, 100)}** (${player.mmr} MMR).`);
+  }
+
+  if (group === 'panel' && subcommand === 'setup') {
+    const channel = interaction.options.getChannel('channel', true);
+    if (channel.guildId !== interaction.guildId || typeof channel.send !== 'function') {
+      return interaction.editReply('Choose a text channel in this server.');
+    }
+    const panel = await channel.send({
+      content: '**ProNoobs Tournament Registration**\nClick below to see open tournaments and register your team. The registration steps will be private to you.',
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('register:panel-start').setLabel('Start registration').setStyle(ButtonStyle.Primary),
+      )],
+      allowedMentions: { parse: [] },
+    });
+    return interaction.editReply(`Registration panel posted in <#${channel.id}>. Message ID: \`${panel.id}\`.`);
+  }
+
+  return interaction.editReply('That admin command is not implemented.');
 }
 
 function registrationModal() {
@@ -108,27 +352,23 @@ client.once('ready', (readyClient) => {
 
 client.on('interactionCreate', async (interaction) => {
   try {
+    if (interaction.isChatInputCommand() && interaction.commandName === 'help') {
+      await interaction.reply({ content: helpMessage(), ephemeral: true, allowedMentions: { parse: [] } });
+      return;
+    }
+
+    if (interaction.isChatInputCommand() && interaction.commandName === 'admin') {
+      await runAdminCommand(interaction);
+      return;
+    }
+
     if (interaction.isChatInputCommand() && interaction.commandName === 'register') {
-      await interaction.deferReply({ ephemeral: true });
-      const tournaments = await api('/discord/tournaments/open');
-      if (!tournaments.length) {
-        await interaction.editReply('There are no open tournaments right now. Check the tournament announcements and try again later.');
-        return;
-      }
-      const select = new StringSelectMenuBuilder()
-        .setCustomId('register:tournament')
-        .setPlaceholder('Choose an open tournament')
-        .addOptions(tournaments.slice(0, 25).map((tournament) => ({
-          label: tournament.name.slice(0, 100),
-          description: tournament.spotsRemaining === null
-            ? 'Registration is open'
-            : `${tournament.spotsRemaining} spots remaining`.slice(0, 100),
-          value: String(tournament.id),
-        })));
-      await interaction.editReply({
-        content: 'Choose a tournament to continue.',
-        components: [new ActionRowBuilder().addComponents(select)],
-      });
+      await beginRegistration(interaction);
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === 'register:panel-start') {
+      await beginRegistration(interaction);
       return;
     }
 

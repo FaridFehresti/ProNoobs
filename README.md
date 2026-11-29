@@ -68,7 +68,7 @@ Example Discord team payload:
 
 ### Discord registration experience
 
-`/register` lists open tournaments and remaining spots. A captain can register an existing team or create one with a modal for team name, Dota name, and MMR. The bot shows the captain agreement before it saves the team. A new team can be registered immediately or continue recruiting; `/team` displays its roster and lets the captain add an unlinked teammate by Dota name and MMR. Discord account identity supplies the captain's Discord ID and display name. The bot uses `ADMIN_API_KEY` only on the server and returns API errors to the captain.
+`/register` lists open tournaments and remaining spots. A captain can register an existing team or create one with a modal for team name, Dota name, and MMR. The bot shows the captain agreement before it saves the team. A new team can be registered immediately or continue recruiting; `/team` displays its roster and lets the captain add an unlinked teammate by Dota name and MMR. `/help` lists member and admin commands. Server admins with Manage Server or Administrator permission use `/admin tournament`, `/admin team`, `/admin registration`, and `/admin player` to manage records. `/admin panel setup` posts a persistent registration button in a selected channel; members click it to start the private registration flow. Discord account identity supplies the captain's Discord ID and display name. The bot uses `ADMIN_API_KEY` only on the server and returns API errors to the captain.
 
 The legacy admin endpoint's example team payload remains:
 

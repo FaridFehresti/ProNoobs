@@ -1,6 +1,18 @@
 # ProNoobs Discord bot
 
-This bot keeps a Discord Gateway connection and uses the ProNoobs API for tournament/team data. It provides `/register` and `/team` commands. Registration supports open-tournament selection, team creation, captain agreement, tournament registration, and adding unlinked teammates.
+This bot keeps a Discord Gateway connection and uses the ProNoobs API for tournament/team data. Members use `/register`, `/team`, and `/help`. Server admins with Manage Server or Administrator permission also get `/admin` controls for tournaments, teams, registrations, and player records.
+
+The admin command tree is:
+
+- `/admin tournament list|create|update`
+- `/admin team list|view`
+- `/admin registration list|add|status`
+- `/admin player update`
+- `/admin panel setup` — publish the persistent **Start registration** button in a selected text channel.
+
+Admin access is restricted both by Discord's default command permission and a runtime permission check. Registration supports open-tournament selection, team creation, captain agreement, tournament registration, and adding unlinked teammates.
+
+To publish the registration panel, run `/admin panel setup` and select the register channel. The bot needs View Channel and Send Messages in that channel. The panel message persists across bot restarts; clicking its button opens the registration flow privately. No channel ID environment variable is required.
 
 ## Discord application setup
 
