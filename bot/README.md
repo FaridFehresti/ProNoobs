@@ -1,18 +1,10 @@
 # ProNoobs Discord bot
 
-This bot keeps a Discord Gateway connection and uses the ProNoobs API for tournament/team data. Members use `/register`, `/team`, and `/help`. Server admins with Manage Server or Administrator permission also get `/admin` controls for tournaments, teams, registrations, and player records.
+This bot keeps a Discord Gateway connection and uses the ProNoobs API for tournament/team data. Members use `/register`, `/team`, and `/help`. Server admins with Manage Server or Administrator permission use a persistent button dashboard for tournament, registration, team, and player management.
 
-The admin command tree is:
+Run `/admin panel setup` once. Choose **Admin dashboard** and select a private staff channel. The bot posts a permanent dashboard with buttons to create/manage tournaments, review registrations, inspect teams, and update player name/MMR. Dropdowns show record names, so admins don't need to look up or type IDs. Admin permissions are checked both by Discord and in the bot when each control is used.
 
-- `/admin tournament list|create|update`
-- `/admin team list|view`
-- `/admin registration list|add|status`
-- `/admin player update`
-- `/admin panel setup` — publish the persistent **Start registration** button in a selected text channel.
-
-Admin access is restricted both by Discord's default command permission and a runtime permission check. Registration supports open-tournament selection, team creation, captain agreement, tournament registration, and adding unlinked teammates.
-
-To publish the registration panel, run `/admin panel setup` and select the register channel. The bot needs View Channel and Send Messages in that channel. The panel message persists across bot restarts; clicking its button opens the registration flow privately. No channel ID environment variable is required.
+Run `/admin panel setup` again, choose **Registration panel**, and select the public register channel. The bot posts a persistent **Start registration** button there. Members click it to begin the private flow: choose an open tournament, create or select their team, accept the agreement, and register or continue recruiting. No channel ID environment variable is required.
 
 ## Discord application setup
 
