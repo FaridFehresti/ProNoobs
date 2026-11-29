@@ -1,6 +1,6 @@
 # ProNoobs Tournament API
 
-Express and PostgreSQL API for managing Dota 2 tournaments, teams, player identities and MMR, rosters, and registrations. It is designed to be shared by the website and a future Discord bot.
+Express and PostgreSQL API for managing Dota 2 tournaments, teams, player identities and MMR, rosters, and registrations. It is shared by the website and the Discord bot in `../bot/`.
 
 ## Requirements and setup
 
@@ -59,7 +59,7 @@ The captain agreement covers responsibility for the team's participation and org
 
 ## Discord integration architecture
 
-The Discord bot is the always-on process that maintains the Discord Gateway connection and performs role, channel, and message actions. The API stores tournament/team state and serves HTTP requests; it should not hold the bot token or impersonate the Gateway connection. The bot calls the API for reads and writes. When the future website admin panel needs to trigger Discord actions, add a durable job/outbox for the bot to consume, acknowledge, and retry safely. Keep guild IDs, channel IDs, category IDs, and role IDs in bot configuration until the admin panel stores them as editable settings.
+The Discord bot is the always-on process that maintains the Discord Gateway connection and performs role, channel, and message actions. The API stores tournament/team state and serves HTTP requests; it should not hold the bot token or impersonate the Gateway connection. The bot calls the API for reads and writes. When the future website admin panel needs to trigger Discord actions, add a durable job/outbox for the bot to consume, acknowledge, and retry safely. Keep guild IDs, channel IDs, category IDs, and role IDs in bot configuration until the admin panel stores them as editable settings. Bot setup and deployment instructions are in `../bot/README.md`.
 
 Upload a logo with:
 

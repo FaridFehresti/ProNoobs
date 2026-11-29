@@ -6,7 +6,7 @@ The theme colors, typography, and glass styles are CSS custom properties at the 
 
 ## Tournament API
 
-The Express API lives in `backend/` and uses PostgreSQL. It is separate from the static website so the website and a future Discord bot can use the same API. It stores tournaments, teams, player identities and MMR, team rosters, and tournament registrations.
+The Express API lives in `backend/` and uses PostgreSQL. The Discord bot in `bot/` and the static website use the same API. It stores tournaments, teams, player identities and MMR, team rosters, and tournament registrations.
 
 Requirements: Node.js 20 or later and PostgreSQL. From the repository root, create the database and apply the initial schema:
 
@@ -68,15 +68,7 @@ Example Discord team payload:
 
 ### Discord registration experience
 
-The bot should use a short guided interaction rather than asking captains to prepare a full five-player roster up front:
-
-1. `/register` offers open tournaments with start date and remaining capacity. If none are open, explain that clearly and point users to announcements.
-2. The captain chooses **Create a team** or **Manage my team**. A modal collects team name, captain's Dota name, and MMR. Discord account identity supplies the captain's Discord ID and display name; a clear agreement card asks the captain to accept before saving.
-3. Ask whether the other players are in the server. Let captains select members who are present, or add a teammate by Dota name and MMR without a Discord account. Show the roster as `2/5` and mark unlinked entries so the captain can link them when those players join.
-4. Show a review card with tournament, team, roster, MMRs, and agreement; offer **Register team**, **Keep recruiting**, and **Edit roster**. Both register and keep recruiting create a team record, so the captain can finish later.
-5. After registering, show a confirmation with registration status, roster count, and buttons to edit, add/remove teammates, or view registration. `/team` should reopen the captain's team using `GET /api/discord/teams/mine`.
-
-The bot sends `actorDiscordId` on captain edits, roster changes, and registration. Keep `ADMIN_API_KEY` only in the bot/API server configuration. To add a member call the members route with `{ "actorDiscordId": "...", "displayName": "...", "mmr": 2500 }`; omitted `discordId` is an unlinked teammate. Register with `POST /api/discord/teams/:id/registrations` and `{ "actorDiscordId": "...", "tournamentId": 1 }`. Return API validation and conflict messages in plain language, and preserve the captain's form values when allowing a retry.
+`/register` lists open tournaments and remaining spots. A captain can register an existing team or create one with a modal for team name, Dota name, and MMR. The bot shows the captain agreement before it saves the team. A new team can be registered immediately or continue recruiting; `/team` displays its roster and lets the captain add an unlinked teammate by Dota name and MMR. Discord account identity supplies the captain's Discord ID and display name. The bot uses `ADMIN_API_KEY` only on the server and returns API errors to the captain.
 
 The legacy admin endpoint's example team payload remains:
 
@@ -98,6 +90,8 @@ The legacy admin endpoint's example team payload remains:
 Keep the API key on a trusted server or bot. Do not put it in browser code; public website writes need a user authentication flow or a server-side form handler before enabling registration from the page.
 
 The captain agreement records acceptance of team participation and organization responsibilities, tournament rules and fair-play MMR cap, a non-toxic environment, and communication with organizers.
+
+See [`bot/README.md`](bot/README.md) for Discord application setup and Ubuntu service deployment.
 
 Logo upload example:
 

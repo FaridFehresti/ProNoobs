@@ -1,0 +1,16 @@
+{
+  "name": "pronoobs-discord-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Discord registration bot for ProNoobs tournaments",
+  "main": "src/bot.js",
+  "scripts": {
+    "start": "node --env-file=.env src/bot.js"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "discord.js": "14.19.3"
+  }
+}
