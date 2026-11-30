@@ -83,54 +83,58 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 }
 
-function teamEmbed(team) {
+function teamEmbed(team, tournament = null) {
   const members = team.members || [];
+  const captain = members.find((member) => member.isCaptain);
+  const teammates = members.filter((member) => !member.isCaptain);
   const averageMmr = members.length
     ? Math.round(members.reduce((sum, member) => sum + member.mmr, 0) / members.length)
     : 0;
-  const roster = members.length
-    ? members.map((member) => `${member.isCaptain ? '👑' : '•'} **${member.displayName}** · ${member.mmr} MMR`).join('\n')
-    : 'No teammates added yet. You can recruit after creating the team.';
-  return new EmbedBuilder()
+  const roster = [
+    captain ? `👑 **Captain**\n**${captain.displayName}** · 🏅 ${captain.mmr.toLocaleString()} MMR` : null,
+    `👥 **Teammates · ${teammates.length}**\n${teammates.length
+      ? teammates.map((member) => `• **${member.displayName}** · 🏅 ${member.mmr.toLocaleString()} MMR`).join('\n')
+      : '_No teammates added yet._'}`,
+  ].filter(Boolean).join('\n\n');
+  const embed = new EmbedBuilder()
     .setColor(0x5865f2)
-    .setTitle(`🏆 ${team.name}`)
+    .setTitle(`🛡️ ${team.name}`)
     .setDescription(roster)
     .addFields(
-      { name: 'Roster', value: `${team.memberCount}/${team.maxMembers} players`, inline: true },
-      { name: 'Average MMR', value: members.length ? String(averageMmr) : '—', inline: true },
-      { name: 'Team status', value: team.recruiting ? 'Recruiting teammates' : 'Full roster', inline: true },
+      { name: '👥 Roster', value: `${team.memberCount}/${team.maxMembers} players`, inline: false },
+      { name: '📊 Average MMR', value: members.length ? `${averageMmr.toLocaleString()} MMR` : '—', inline: false },
+      { name: '🔎 Team status', value: team.recruiting ? '🟢 Recruiting teammates' : '✅ Full roster', inline: false },
     )
-    .setFooter({ text: `Team #${team.id} · Captain marked with 👑` });
-}
+    .setFooter({ text: `Team #${team.id} · 👑 Captain · 👥 Teammates` });
+  if (team.logoUrl) embed.setThumbnail(new URL(team.logoUrl, apiBase).toString());
 
-function registrationTournamentEmbed(tournament) {
-  const startsAt = tournament.startsAt || tournament.starts_at;
-  const registrationDeadline = tournament.registrationDeadline || tournament.registration_deadline;
-  return new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(`🏆 ${tournament.name}`)
-    .setDescription(tournament.description || 'Tournament registration is open.')
-    .addFields(
-      { name: 'Starts', value: startsAt ? new Date(startsAt).toLocaleString() : 'Date to be announced', inline: true },
-      { name: 'Places left', value: tournament.spotsRemaining !== undefined
-        ? (tournament.spotsRemaining === null ? 'No team limit' : String(tournament.spotsRemaining))
-        : (tournament.max_teams == null ? 'No team limit' : '—'), inline: true },
-      { name: 'Registration closes', value: registrationDeadline ? new Date(registrationDeadline).toLocaleString() : 'No deadline', inline: true },
-    )
-    .setFooter({ text: `Tournament #${tournament.id}` });
+  if (tournament) {
+    const startsAt = tournament.startsAt || tournament.starts_at;
+    const registrationDeadline = tournament.registrationDeadline || tournament.registration_deadline;
+    const placesLeft = tournament.spotsRemaining !== undefined
+      ? (tournament.spotsRemaining === null ? 'No team limit' : String(tournament.spotsRemaining))
+      : (tournament.max_teams == null ? 'No team limit' : '—');
+    embed.addFields(
+      { name: '🏆 Tournament', value: tournament.name, inline: false },
+      { name: '📅 Starts', value: startsAt ? new Date(startsAt).toLocaleString() : 'Date to be announced', inline: false },
+      { name: '🎟️ Places left', value: placesLeft, inline: false },
+      { name: '⏰ Registration closes', value: registrationDeadline ? new Date(registrationDeadline).toLocaleString() : 'No deadline', inline: false },
+    );
+  }
+  return embed;
 }
 
 function registrationReviewPayload(team, tournament) {
-  const rosterLines = (team.members || []).map((member) => `${member.isCaptain ? '👑' : '•'} ${member.displayName} · ${member.mmr} MMR`);
+  const rosterLines = (team.members || []).map((member) => `${member.isCaptain ? '👑 **Captain**' : '👥 Teammate'} · **${member.displayName}** · 🏅 ${member.mmr.toLocaleString()} MMR`);
   const description = rosterLines.length ? rosterLines.join('\n') : 'No roster members are listed yet.';
   const review = new EmbedBuilder()
     .setColor(0x22a06b)
     .setTitle('Review your registration')
     .setDescription(description)
     .addFields(
-      { name: 'Tournament', value: tournament.name, inline: true },
-      { name: 'Roster', value: `${team.memberCount}/5`, inline: true },
-      { name: 'Captain agreement', value: team.captainAgreementAccepted ? 'Accepted' : 'Not accepted', inline: true },
+      { name: '🏆 Tournament', value: tournament.name, inline: false },
+      { name: '👥 Roster', value: `${team.memberCount}/5 players`, inline: false },
+      { name: '📜 Captain agreement', value: team.captainAgreementAccepted ? '✅ Accepted' : '⚠️ Not accepted', inline: false },
     )
     .setFooter({ text: 'Registration is submitted only when you press Confirm registration.' });
   return {
@@ -176,18 +180,20 @@ function rosterStepComponents(team, tournamentId = '') {
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`team:select-member:${team.id}${context}`).setLabel('Add server member').setStyle(ButtonStyle.Primary).setDisabled(team.memberCount >= 5),
     new ButtonBuilder().setCustomId(`team:add:${team.id}${context}`).setLabel('Add unlinked teammate').setStyle(ButtonStyle.Secondary).setDisabled(team.memberCount >= 5),
+    new ButtonBuilder().setCustomId(`team:edit:${team.id}${context}`).setLabel('Edit team').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`team:logo-help:${team.id}${context}`).setLabel('Change logo').setStyle(ButtonStyle.Secondary),
     ...(tournamentId ? [new ButtonBuilder().setCustomId(`register:review:${team.id}:${tournamentId}`).setLabel('Review & register').setStyle(ButtonStyle.Success)] : []),
   )];
 }
 
-async function showRosterStep(interaction, teamId, tournamentId = '') {
+async function showRosterStep(interaction, teamId, tournamentId = '', notice = '') {
   const team = await api(`/discord/teams/${teamId}`);
   const tournament = tournamentId ? await api(`/tournaments/${tournamentId}`) : null;
   await interaction.editReply({
-    content: tournament
-      ? `**Build your roster · ${team.memberCount}/5 players**\nAdd teammates now, or review and register with this roster. You can continue recruiting after registration.`
-      : `**Team roster · ${team.memberCount}/5 players**\nAdd a server member to link their Discord account, or add a teammate who is not in this server yet.`,
-    embeds: [teamEmbed(team), ...(tournament ? [registrationTournamentEmbed(tournament)] : [])],
+    content: `${notice ? `${notice}\n` : ''}${tournament
+      ? '🧩 **Roster setup**\nAdd teammates from this server or enter off-server players by name. You can keep recruiting after registration.'
+      : '🧩 **Team roster**\nAdd server members or enter teammates who are not in this server.'}`,
+    embeds: [teamEmbed(team, tournament)],
     components: rosterStepComponents(team, tournamentId),
   });
 }
@@ -199,14 +205,16 @@ function isAdmin(interaction) {
 
 function helpMessage() {
   return [
-    '**ProNoobs bot commands**',
+    '👋 **Welcome to ProNoobs Dota!**',
+    'Bring your squad or start with the players you have. You can add teammates from this server or enter players who have not joined yet.',
     '`/register` — choose an open tournament and register your team.',
     'Click **Start registration** in the register channel to begin without a slash command.',
-    '`/team` — view your captain team and add an unlinked teammate.',
+    '`/team` — manage your team, update its name, add teammates, or find logo controls.',
+    '`/team-logo` — upload or replace your team logo (PNG, JPEG, or WebP up to 5 MB).',
     '`/help` — show this command list.',
     '',
-    '**Server admins** (Manage Server or Administrator): run `/admin panel setup` once in a private staff channel and choose **Admin dashboard**.',
-    'After that, manage tournaments, registrations, teams, and player MMR with buttons and menus. No record IDs are needed.',
+    '**Server admins** (Manage Server or Administrator): run `/admin panel setup` in a staff channel and choose **Admin dashboard**.',
+    'Manage tournaments, registrations, teams, and player MMR, or use **Announcements** to post to a channel, notify a role, or DM selected members. No record IDs are needed.',
   ].join('\n');
 }
 
@@ -237,9 +245,9 @@ async function beginRegistration(interaction) {
   await interaction.editReply({
     embeds: [new EmbedBuilder()
       .setColor(0x5865f2)
-      .setTitle('Register your team')
-      .setDescription('First, choose the tournament you want to enter. You’ll review your team and the captain agreement before anything is submitted.')
-      .addFields({ name: 'Open tournaments', value: `${tournaments.length} available` })],
+      .setTitle('👋 Welcome to ProNoobs Dota')
+      .setDescription('Choose an open tournament to get started. You can bring a full squad, add players from this server, or enter teammates who have not joined yet. We’ll show you the full roster before you confirm.')
+      .addFields({ name: '🏆 Open tournaments', value: `${tournaments.length} available` })],
     components: [new ActionRowBuilder().addComponents(select)],
   });
 }
@@ -350,6 +358,14 @@ function linkedMemberModal() {
     );
 }
 
+function editTeamModal(team, tournamentId = '') {
+  return new ModalBuilder()
+    .setCustomId(`team:edit-submit:${team.id}${tournamentId ? `:${tournamentId}` : ''}`)
+    .setTitle('Edit team details')
+    .addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder()
+      .setCustomId('name').setLabel('Team name').setStyle(TextInputStyle.Short).setMaxLength(80).setRequired(true).setValue(team.name.slice(0, 80))));
+}
+
 async function registerTournamentCommands(client) {
   const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_BOT_TOKEN);
   const body = commands.map((command) => command.toJSON());
@@ -424,8 +440,42 @@ client.on('interactionCreate', async (interaction) => {
         await interaction.editReply('You do not have a team yet. Use `/register` to create one before uploading a logo.');
         return;
       }
-      const result = await uploadTeamLogo(team.id, interaction.options.getAttachment('image', true));
-      await interaction.editReply(`Logo uploaded for **${team.name}**.`);
+      await uploadTeamLogo(team.id, interaction.options.getAttachment('image', true));
+      await showRosterStep(interaction, team.id, '', `✅ Logo updated for **${team.name}**.`);
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId.startsWith('team:edit:')) {
+      const [, , teamId, tournamentId = ''] = interaction.customId.split(':');
+      const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
+      const team = teams.find((item) => String(item.id) === teamId);
+      if (!team) {
+        await interaction.reply({ content: 'Only the team captain can edit these details.', flags: MessageFlags.Ephemeral });
+        return;
+      }
+      await interaction.showModal(editTeamModal(team, tournamentId));
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId.startsWith('team:logo-help:')) {
+      await interaction.reply({
+        content: '🖼️ To change your team logo, run `/team-logo` and attach a PNG, JPEG, or WebP image up to 5 MB. You can replace it any time.',
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('team:edit-submit:')) {
+      const [, , teamId, tournamentId = ''] = interaction.customId.split(':');
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      await api(`/discord/teams/${teamId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          actorDiscordId: interaction.user.id,
+          name: interaction.fields.getTextInputValue('name').trim(),
+        }),
+      });
+      await showRosterStep(interaction, teamId, tournamentId, '✅ Team name updated.');
       return;
     }
 
@@ -595,7 +645,7 @@ client.on('interactionCreate', async (interaction) => {
       }
       await interaction.editReply({
         content: `**Team created · ${team.memberCount}/5 players**\n${roleNote}\nAdd teammates now, then review the roster before submitting.`,
-        embeds: [teamEmbed(team), registrationTournamentEmbed(await api(`/tournaments/${pending.tournamentId}`))],
+        embeds: [teamEmbed(team, await api(`/tournaments/${pending.tournamentId}`))],
         components: rosterStepComponents(team, pending.tournamentId),
       });
       return;
