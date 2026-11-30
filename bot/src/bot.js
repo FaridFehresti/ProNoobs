@@ -420,6 +420,67 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
+    if (interaction.isButton() && interaction.customId === 'register:panel-teams') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const teams = await api('/teams');
+      if (!teams.length) {
+        await interaction.editReply({ content: 'No teams are listed yet. Be the first to register!', components: [] });
+        return;
+      }
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId('register:panel:team-select')
+        .setPlaceholder('Choose a team to view its roster')
+        .addOptions(teams.slice(0, 25).map((team) => ({
+          label: String(team.name).slice(0, 100),
+          description: `${team.memberCount}/5 players · ${team.recruiting ? 'Recruiting' : 'Full roster'}`.slice(0, 100),
+          value: String(team.id),
+        })));
+      await interaction.editReply({
+        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('🛡️ Meet the teams').setDescription(`Browse the latest ${Math.min(teams.length, 25)} registered teams and their rosters.`)],
+        components: [new ActionRowBuilder().addComponents(menu)],
+      });
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === 'register:panel-tournaments') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const tournaments = await api('/discord/tournaments/open');
+      if (!tournaments.length) {
+        await interaction.editReply({
+          embeds: [new EmbedBuilder().setColor(0xf0ad4e).setTitle('No open tournaments yet').setDescription('Check back soon, or browse teams while you wait.')],
+          components: [new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId('register:panel-teams').setLabel('Browse teams').setStyle(ButtonStyle.Primary),
+          )],
+        });
+        return;
+      }
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId('register:panel:tournament-select')
+        .setPlaceholder('Choose a tournament to register for')
+        .addOptions(tournaments.slice(0, 25).map((tournament) => ({
+          label: String(tournament.name).slice(0, 100),
+          description: tournament.spotsRemaining === null ? 'Registration is open' : `${tournament.spotsRemaining} places left`.slice(0, 100),
+          value: String(tournament.id),
+        })));
+      await interaction.editReply({
+        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('🏆 Open tournaments').setDescription('Choose an event to start your registration. You’ll review your team before submitting.')],
+        components: [new ActionRowBuilder().addComponents(menu)],
+      });
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId === 'register:panel-help') {
+      await interaction.reply({
+        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('How tournament registration works')
+          .setDescription('1️⃣ Choose an open tournament.\n2️⃣ Create or select your team. Search for server members or add teammates by Dota name.\n3️⃣ Review your roster and confirm. You can keep recruiting afterward.')],
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('register:panel-start').setLabel('Start registration').setStyle(ButtonStyle.Success),
+        )],
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     if (interaction.isChatInputCommand() && interaction.commandName === 'team') {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
@@ -489,6 +550,33 @@ client.on('interactionCreate', async (interaction) => {
         await showRosterStep(interaction, team.id, tournamentId);
       } else {
         pendingRegistrations.set(interaction.user.id, { tournamentId });
+        await interaction.showModal(registrationModal());
+      }
+      return;
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId === 'register:panel:team-select') {
+      await interaction.deferUpdate();
+      const team = await api(`/teams/${interaction.values[0]}`);
+      await interaction.editReply({
+        content: 'Here’s the current roster. Team registration is started from the welcome card.',
+        embeds: [teamEmbed(team)],
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('register:panel-teams').setLabel('Back to teams').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId('register:panel-start').setLabel('Start registration').setStyle(ButtonStyle.Success),
+        )],
+      });
+      return;
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId === 'register:panel:tournament-select') {
+      const tournamentId = Number(interaction.values[0]);
+      const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
+      pendingRegistrations.set(interaction.user.id, { tournamentId });
+      if (teams.length) {
+        await interaction.deferUpdate();
+        await showRosterStep(interaction, teams[0].id, tournamentId);
+      } else {
         await interaction.showModal(registrationModal());
       }
       return;

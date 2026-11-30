@@ -80,15 +80,17 @@ function editTournamentModal(tournament) {
     );
 }
 
-function editPlayerModal(teamId, player) {
+function editPlayerModal(teamId, playerId) {
   return new ModalBuilder()
-    .setCustomId(`admin:player:save:${teamId}:${player.id}`)
-    .setTitle('Update player')
+    .setCustomId(`admin:player:save:${teamId}:${playerId}`)
+    .setTitle('Edit player details')
     .addComponents(
       new ActionRowBuilder().addComponents(new TextInputBuilder()
-        .setCustomId('displayName').setLabel('Dota name').setStyle(TextInputStyle.Short).setMaxLength(120).setRequired(true).setValue(player.displayName)),
+        .setCustomId('displayName').setLabel('Dota name').setStyle(TextInputStyle.Short).setMaxLength(120).setRequired(true)
+        .setPlaceholder('Enter the player’s Dota name')),
       new ActionRowBuilder().addComponents(new TextInputBuilder()
-        .setCustomId('mmr').setLabel('MMR').setStyle(TextInputStyle.Short).setMaxLength(8).setRequired(true).setValue(String(player.mmr))),
+        .setCustomId('mmr').setLabel('MMR').setStyle(TextInputStyle.Short).setMaxLength(8).setRequired(true)
+        .setPlaceholder('Enter the player’s current MMR')),
     );
 }
 
@@ -233,6 +235,30 @@ function announcementEmbed(draft) {
     .setFooter({ text: 'ProNoobs · Tournament updates' });
 }
 
+function registrationPanelMessage() {
+  const embed = new EmbedBuilder()
+    .setColor(0x5865f2)
+    .setTitle('🏆 Welcome to the ProNoobs Tournament')
+    .setDescription('Bring your full squad or start with the players you have. Add friends from this server or enter off-server teammates by their Dota name, then review your roster before confirming.')
+    .addFields(
+      { name: '1 · Choose an event', value: 'See which tournaments are accepting teams.', inline: false },
+      { name: '2 · Build your roster', value: 'Search server members or enter teammates manually. You can keep recruiting after you register.', inline: false },
+      { name: '3 · Review and confirm', value: 'Check your team and tournament before submitting.', inline: false },
+    )
+    .setFooter({ text: 'Registration is private until you confirm.' });
+  return {
+    content: '',
+    embeds: [embed],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('register:panel-start').setLabel('Start registration').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('register:panel-teams').setLabel('Browse teams').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('register:panel-tournaments').setLabel('Open tournaments').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('register:panel-help').setLabel('How it works').setStyle(ButtonStyle.Secondary),
+    )],
+    allowedMentions: { parse: [] },
+  };
+}
+
 function createAdminPanel({ api, isAdmin, teamEmbed }) {
   const pendingBroadcasts = new Map();
   async function publish(interaction) {
@@ -242,15 +268,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
     if (channel.guildId !== interaction.guildId || typeof channel.send !== 'function') {
       return interaction.editReply('Choose a text channel in this server.');
     }
-    const message = type === 'admin'
-      ? dashboardMessage()
-      : {
-        content: '🏆 **Welcome to the ProNoobs Tournament!**\nReady to compete? Start here to choose an open event, create or select your team, and review everything before registering. You can add teammates now or keep recruiting later. Your registration steps are private.',
-        components: [new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId('register:panel-start').setLabel('Start registration').setStyle(ButtonStyle.Primary),
-        )],
-        allowedMentions: { parse: [] },
-      };
+    const message = type === 'admin' ? dashboardMessage() : registrationPanelMessage();
     const posted = await channel.send(message);
     const label = type === 'admin' ? 'Admin dashboard' : 'Registration panel';
     return interaction.editReply(`${label} posted in <#${channel.id}>.`);
@@ -423,10 +441,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
       }
       if (section === 'player' && action === 'edit') {
         const [teamId, playerId] = parts;
-        const team = await api(`/teams/${teamId}`);
-        const player = (team.members || []).find((member) => String(member.id) === playerId);
-        if (!player) return interaction.reply({ content: 'That player is no longer on this team.', flags: EPHEMERAL });
-        return interaction.showModal(editPlayerModal(teamId, player));
+        return interaction.showModal(editPlayerModal(teamId, playerId));
       }
     }
 
@@ -579,9 +594,10 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
         const displayName = interaction.fields.getTextInputValue('displayName').trim();
         const mmr = Number(interaction.fields.getTextInputValue('mmr'));
         if (!Number.isInteger(mmr) || mmr < 0) throw new Error('MMR must be a non-negative whole number.');
+        await interaction.deferReply({ flags: EPHEMERAL });
         const player = await api(`/players/${playerId}`, { method: 'PATCH', body: JSON.stringify({ displayName, mmr }) });
         const team = await api(`/teams/${teamId}`);
-        return interaction.reply({ content: `Updated **${clean(player.display_name, 100)}** to ${player.mmr} MMR.`, embeds: [teamEmbed(team)], components: teamComponents(team), flags: EPHEMERAL });
+        return interaction.editReply({ content: `✅ Updated **${clean(player.display_name, 100)}** to ${player.mmr.toLocaleString()} MMR.`, embeds: [teamEmbed(team)], components: teamComponents(team) });
       }
     }
     return false;
