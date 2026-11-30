@@ -37,6 +37,7 @@ All write routes require `X-API-Key: <ADMIN_API_KEY>`:
 - `POST /api/teams` — create a team with `name`, `captainDiscordName`, `captainAgreementAccepted: true`, and exactly five members. Each member needs a `displayName` (the Steam/Dota name) and non-negative integer `mmr`. Optional fields: `discordId`, `steamId`, `position`, and `isCaptain`. The first member is always the captain.
 - `GET /api/discord/tournaments/open` — list tournaments accepting registrations, with remaining capacity.
 - `GET /api/discord/teams/mine?discordId=...` — list teams captained by the Discord user.
+- `GET /api/discord/teams/:id` — bot-only full team roster, including Discord IDs for role assignment; public team routes omit these IDs.
 - `POST /api/discord/teams` — create a recruiting team with captain details, agreement acceptance, and zero to four teammates. Teammates need only a Dota name and MMR; Discord IDs can be linked later.
 - `PATCH /api/discord/teams/:id` — edit a team's name or captain Discord name. Include `actorDiscordId` in the JSON body.
 - `POST /api/discord/teams/:id/members` — add a teammate. Include `actorDiscordId`, `displayName`, and `mmr`; `discordId` is optional.

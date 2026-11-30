@@ -4,11 +4,13 @@ This bot keeps a Discord Gateway connection and uses the ProNoobs API for tourna
 
 Run `/admin panel setup` once. Choose **Admin dashboard** and select a private staff channel. The bot posts a permanent dashboard with buttons to create/manage tournaments, review registrations, inspect teams, and update player name/MMR. Dropdowns show record names, so admins don't need to look up or type IDs. Admin permissions are checked both by Discord and in the bot when each control is used.
 
-Run `/admin panel setup` again, choose **Registration panel**, and select the public register channel. The bot posts a persistent **Start registration** button there. Members click it to begin the private flow: choose an open tournament, create or select their team, accept the agreement, and register or continue recruiting. No channel ID environment variable is required.
+Run `/admin panel setup` again, choose **Registration panel**, and select the public register channel. The bot posts a persistent **Start registration** button there. Members click it to begin the private flow: choose a tournament, create or select their team, add teammates, review the roster, and confirm registration. Teams can keep recruiting after they register. No channel ID environment variable is required.
+
+When a team is created or a member is added, the bot creates/reuses a role named `Team · <team name> (#<team id>)` and assigns it to linked Discord members. It also creates/reuses `Team Captain` (or `DISCORD_CAPTAIN_ROLE_NAME`) and assigns it to the captain. The bot needs **Manage Roles** in the server, and its highest role must be above the team and captain roles it assigns. Unlinked teammates receive their team role after they link their Discord account.
 
 ## Discord application setup
 
-Create an application in the Discord Developer Portal, add a bot user, and invite it to the server with the `bot` and `applications.commands` scopes. The bot only needs the `Send Messages` permission for ephemeral interaction responses. No privileged gateway intents are required.
+Create an application in the Discord Developer Portal, add a bot user, and invite it to the server with the `bot` and `applications.commands` scopes. The bot needs **Manage Roles** to create and assign team/captain roles. No privileged gateway intents are required.
 
 Copy `.env.example` to `.env` and fill in:
 
@@ -17,6 +19,7 @@ Copy `.env.example` to `.env` and fill in:
 - `DISCORD_GUILD_ID`: optional server ID; setting it registers commands immediately in that server
 - `ADMIN_API_KEY`: the same secret configured on `pronoobs-api.service`
 - `API_BASE_URL`: defaults to the API on this same VPS
+- `DISCORD_CAPTAIN_ROLE_NAME`: optional; defaults to `Team Captain`
 
 Keep `.env` private and out of Git. Never put the bot token or API key in website code or share them in chat.
 

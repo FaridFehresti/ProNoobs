@@ -125,6 +125,13 @@ const teamSelect = `SELECT t.id, t.name, t.captain_discord_name AS "captainDisco
      FROM teams t LEFT JOIN team_members tm ON tm.team_id = t.id
      LEFT JOIN players p ON p.id = tm.player_id`;
 
+// This keyed endpoint is used only by the bot to assign Discord roles. Public
+// team responses continue to omit member Discord IDs.
+const discordTeamSelect = teamSelect.replace(
+  "'mmr', p.mmr, 'position'",
+  "'mmr', p.mmr, 'discordId', p.discord_id, 'position'",
+);
+
 router.get('/teams', asyncRoute(async (_req, res) => {
   const { rows } = await pool.query(`${teamSelect} GROUP BY t.id ORDER BY t.id DESC`);
   res.json(rows);
@@ -176,6 +183,13 @@ router.get('/discord/teams/mine', write, asyncRoute(async (req, res) => {
   res.json(rows);
 }));
 
+router.get('/discord/teams/:id', write, asyncRoute(async (req, res) => {
+  if (!integerId(req.params.id)) return res.status(400).json({ error: 'Invalid team id.' });
+  const { rows } = await pool.query(`${discordTeamSelect} WHERE t.id = $1 GROUP BY t.id`, [req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: 'Team not found.' });
+  res.json(rows[0]);
+}));
+
 router.post('/discord/teams', write, asyncRoute(async (req, res) => {
   const { name, captainDiscordId, captainDiscordName, captainDisplayName, captainMmr,
     captainAgreementAccepted, members = [] } = req.body;
@@ -186,7 +200,8 @@ router.post('/discord/teams', write, asyncRoute(async (req, res) => {
   }
   if (members.some((member) => member == null || typeof member !== 'object' ||
       !validText(member.displayName) || !Number.isInteger(member.mmr) || member.mmr < 0 ||
-      (member.discordId != null && !validDiscordActor(member.discordId)))) {
+      (member.discordId != null && !validDiscordActor(member.discordId)) ||
+      (member.steamId != null && typeof member.steamId !== 'string'))) {
     return res.status(400).json({ error: 'Each teammate needs a Dota name and non-negative integer MMR.' });
   }
 
@@ -203,8 +218,8 @@ router.post('/discord/teams', write, asyncRoute(async (req, res) => {
     const roster = [{ displayName: captainDisplayName, mmr: captainMmr, discordId: captainDiscordId, isCaptain: true }, ...members];
     for (const member of roster) {
       const { rows: playerRows } = await client.query(
-        `INSERT INTO players (display_name, discord_id, mmr) VALUES ($1, $2, $3)
-         RETURNING id`, [member.displayName.trim(), member.discordId || null, member.mmr],
+        `INSERT INTO players (display_name, discord_id, steam_id, mmr) VALUES ($1, $2, $3, $4)
+         RETURNING id`, [member.displayName.trim(), member.discordId || null, member.steamId || null, member.mmr],
       );
       await client.query(
         'INSERT INTO team_members (team_id, player_id, is_captain) VALUES ($1, $2, $3)',
@@ -247,10 +262,11 @@ router.patch('/discord/teams/:id', write, asyncRoute(async (req, res) => {
 
 router.post('/discord/teams/:id/members', write, asyncRoute(async (req, res) => {
   if (!integerId(req.params.id)) return res.status(400).json({ error: 'Invalid team id.' });
-  const { displayName, mmr, discordId = null, actorDiscordId } = req.body;
+  const { displayName, mmr, discordId = null, steamId = null, actorDiscordId } = req.body;
   if (!validText(displayName) || !Number.isInteger(mmr) || mmr < 0 ||
-      (discordId !== null && !validDiscordActor(discordId))) {
-    return res.status(400).json({ error: 'Provide a Dota name, non-negative integer MMR, and optional Discord user ID.' });
+      (discordId !== null && !validDiscordActor(discordId)) ||
+      (steamId !== null && typeof steamId !== 'string')) {
+    return res.status(400).json({ error: 'Provide a Dota name, non-negative integer MMR, and valid optional Discord and Dota Friend IDs.' });
   }
   const client = await pool.connect();
   try {
@@ -260,8 +276,8 @@ router.post('/discord/teams/:id/members', write, asyncRoute(async (req, res) => 
     const { rows: countRows } = await client.query('SELECT count(*)::int AS count FROM team_members WHERE team_id = $1', [req.params.id]);
     if (countRows[0].count >= 5) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Your roster already has five players.' }); }
     const { rows: playerRows } = await client.query(
-      'INSERT INTO players (display_name, discord_id, mmr) VALUES ($1, $2, $3) RETURNING id',
-      [displayName.trim(), discordId, mmr],
+      'INSERT INTO players (display_name, discord_id, steam_id, mmr) VALUES ($1, $2, $3, $4) RETURNING id',
+      [displayName.trim(), discordId, steamId?.trim() || null, mmr],
     );
     await client.query('INSERT INTO team_members (team_id, player_id) VALUES ($1, $2)', [req.params.id, playerRows[0].id]);
     await client.query('COMMIT');
