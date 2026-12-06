@@ -17,6 +17,7 @@ psql -d pronoobs -f migrations/003_team_logos.sql
 psql -d pronoobs -f migrations/004_discord_team_flows.sql
 psql -d pronoobs -f migrations/005_announcements.sql
 psql -d pronoobs -f migrations/006_tournament_community.sql
+psql -d pronoobs -f migrations/007_staff_activity_channel.sql
 pnpm install
 ```
 

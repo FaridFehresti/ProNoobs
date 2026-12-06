@@ -22,6 +22,7 @@ const {
   UserSelectMenuBuilder,
 } = require('discord.js');
 const { createAdminPanel } = require('./admin-panel');
+const { createActivityLog } = require('./activity-log');
 
 const required = ['DISCORD_BOT_TOKEN', 'DISCORD_CLIENT_ID', 'ADMIN_API_KEY'];
 for (const name of required) {
@@ -252,8 +253,9 @@ async function beginRegistration(interaction) {
   });
 }
 
-const communityPanel = createCommunityPanel(api);
-const adminPanel = createAdminPanel({ api, teamEmbed });
+const activity = createActivityLog(api);
+const communityPanel = createCommunityPanel(api, activity);
+const adminPanel = createAdminPanel({ api, teamEmbed, activity });
 
 async function runAdminCommand(interaction) {
   if (!isAdmin(interaction)) {
@@ -578,6 +580,9 @@ client.on('interactionCreate', async (interaction) => {
       const before = edit ? null : await api('/discord/teams/' + teamId);
       const removed = before?.members.find(m => String(m.id) === playerId);
       await api(`/discord/teams/${teamId}/members/${playerId}`, {method: edit ? 'PATCH' : 'DELETE', body: JSON.stringify(body)});
+      await activity(interaction, { title: edit ? '✏️ Roster player updated' : '➖ Teammate removed',
+        description: `${edit ? body.displayName : removed?.displayName || 'Player'} · team #${teamId}`,
+        kind: 'team', recordId: teamId });
       let notice = edit ? 'Player updated.' : 'Teammate removed.';
       if (removed?.discordId) {
         try {
@@ -604,6 +609,7 @@ client.on('interactionCreate', async (interaction) => {
           name: interaction.fields.getTextInputValue('name').trim(),
         }),
       });
+      await activity(interaction, { title: '✏️ Team renamed', description: interaction.fields.getTextInputValue('name').trim(), kind: 'team', recordId: teamId });
       await showRosterStep(interaction, teamId, tournamentId, '✅ Team name updated.');
       return;
     }
@@ -790,6 +796,7 @@ client.on('interactionCreate', async (interaction) => {
           members: pending.team.members,
         }),
       });
+      await activity(interaction, { title: '🛡️ New team created', description: `${team.name} · ${team.memberCount}/5 players`, kind: 'team', recordId: team.id });
       pendingRegistrations.delete(interaction.user.id);
       let roleNote = 'Team and captain roles are ready.';
       try {
@@ -844,6 +851,7 @@ client.on('interactionCreate', async (interaction) => {
         method: 'POST',
         body: JSON.stringify({ actorDiscordId: interaction.user.id, tournamentId: Number(tournamentId) }),
       });
+      await activity(interaction, { title: '🏆 Tournament registration submitted', description: `Team #${teamId} · tournament #${tournamentId} · ${registration.status}`, kind: 'registration', eventId: tournamentId, recordId: registration.id });
       let roleStatus = 'Team and captain roles assigned.';
       try {
         const roles = await assignTeamRoles(interaction.guild, teamId);
@@ -916,6 +924,7 @@ client.on('interactionCreate', async (interaction) => {
           steamId: interaction.fields.getTextInputValue('dotaFriendId').trim() || null,
         }),
       });
+      await activity(interaction, { title: '➕ Teammate added', description: `${interaction.fields.getTextInputValue('displayName').trim()} · ${team.name}`, kind: 'team', recordId: teamId });
       let roleNote = '';
       try {
         const roles = await assignTeamRoles(interaction.guild, teamId);
@@ -955,6 +964,7 @@ client.on('interactionCreate', async (interaction) => {
           steamId: interaction.fields.getTextInputValue('dotaFriendId').trim() || null,
         }),
       });
+      await activity(interaction, { title: '➕ Linked teammate added', description: `${interaction.fields.getTextInputValue('displayName').trim()} · ${team.name}`, kind: 'team', recordId: pending.teamId });
       let roleNote = '';
       try {
         const roles = await assignTeamRoles(interaction.guild, pending.teamId);

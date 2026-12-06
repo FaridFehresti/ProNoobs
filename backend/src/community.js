@@ -34,7 +34,7 @@ router.get('/panels', async (req, res) =>
 router.put('/:guild/panels/:kind', async (req, res) => {
   const { channel, message } = req.body,
     { guild, kind } = req.params;
-  if (!['registration', 'prizes'].includes(kind) || !id(channel) || !id(message)) return res.sendStatus(400);
+  if (!['registration', 'prizes', 'admin'].includes(kind) || !id(channel) || !id(message)) return res.sendStatus(400);
   await pool.query(
     'INSERT INTO tournament_panels VALUES ($1,$2,$3,$4) ON CONFLICT(guild,kind) DO UPDATE SET channel=$3,message=$4',
     [guild, kind, channel, message],
@@ -203,7 +203,7 @@ router.post('/:guild/countdown', async (req, res) => {
       `SELECT count(*) FILTER(WHERE NOT failed)::int AS count, bool_or(claimed_at>now()-CASE WHEN failed THEN interval '5 minutes' ELSE interval '72 hours' END) AS recent FROM countdown_posts WHERE guild=$1 AND event=$2`,
       [guild, event.id],
     );
-    if (prior.recent) return null;
+    if (prior.recent && req.body.force !== true) return null;
     const { teams, solos } = await directory(db, guild, event.id);
     const post = await one(
       db,

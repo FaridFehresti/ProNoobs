@@ -7,8 +7,9 @@ process.env.ADMIN_API_KEY = 'test';
 const express = require('../../backend/node_modules/express');
 const { pool } = require('../../backend/src/db');
 const { createCommunityPanel } = require('../src/community-panel');
-const { countdown, tick, board } = require('../src/community-posts');
+const { countdown, tick, board, sendCountdown } = require('../src/community-posts');
 const { createAnnouncements } = require('../src/announcements');
+const { createActivityLog } = require('../src/activity-log');
 const app = express();
 app.use(express.json());
 app.use('/api', require('../../backend/src/routes'));
@@ -42,6 +43,16 @@ let server;
     announcements = createAnnouncements(api);
   let actor = '781';
   const guildId = '321';
+  await write(root + '/panels/admin', 'PUT', { channel: '999', message: '888' });
+  const activityMessages = [];
+  await createActivityLog(api)({ guildId, user: { id: '781' }, client: { channels: {
+    fetch: async () => ({ send: async (message) => activityMessages.push(message) }),
+  } } }, { title: 'Prize pledged', description: 'Clutch save', kind: 'prize', eventId: '1', recordId: '2' });
+  assert.equal(activityMessages[0].components[0].toJSON().components[0].custom_id, 'admin:club:detail:1:2');
+  await createActivityLog(api)({ guildId, user: { id: '781' }, client: { channels: {
+    fetch: async () => ({ send: async (message) => activityMessages.push(message) }),
+  } } }, { title: 'Award winner recorded', description: 'Moon', kind: 'prize', eventId: '1' });
+  assert.equal(activityMessages[1].components[0].toJSON().components[0].custom_id, 'admin:club:review');
   async function click(id, values = [], fields = {}) {
     let out;
     const i = {
@@ -79,12 +90,12 @@ let server;
   assert.equal(post.players, post.recruiting[0].players);
   assert.equal(post.soloCount, 2);
   const msg = countdown(post);
-  assert.match(msg.content, /Moon/);
-  assert.doesNotMatch(msg.content, /Quiet carry/);
+  assert.match(msg.embeds[0].toJSON().description, /Moon/);
+  assert.doesNotMatch(msg.embeds[0].toJSON().description, /Quiet carry/);
   assert.deepEqual(msg.allowedMentions, { parse: [] });
   const many = { ...post, featured: ['Ada', 'Bex', 'Cyd', 'Dex', 'Eve', 'Fox'], soloCount: 6 };
-  assert.match(countdown({ ...many, sequence: 0 }).content, /Ada, Bex, Cyd/);
-  assert.match(countdown({ ...many, sequence: 1 }).content, /Dex, Eve, Fox/);
+  assert.match(countdown({ ...many, sequence: 0 }).embeds[0].toJSON().description, /Ada, Bex, Cyd/);
+  assert.match(countdown({ ...many, sequence: 1 }).embeds[0].toJSON().description, /Dex, Eve, Fox/);
   await setup('222');
   assert.equal(await due(), null);
   await write(url + '/solo', 'PUT', { actor, name: 'Moon', position: 'Support', feature: false });
@@ -112,14 +123,18 @@ let server;
   await tick(discord, api);
   await tick(discord, api);
   assert.equal(delivered.length, 1);
-  assert.doesNotMatch(delivered[0].content, /Moon|Quiet carry/);
-  assert.match(delivered[0].content, /222\/123/);
+  assert.doesNotMatch(delivered[0].embeds[0].toJSON().description, /Moon|Quiet carry/);
+  assert.match(delivered[0].components[0].toJSON().components[2].url, /222\/123/);
+  assert.ok(await sendCountdown(discord, api, guildId, true));
+  assert.equal(delivered.length, 2);
+  await tick(discord, api);
+  assert.equal(delivered.length, 2);
   p = await click('club:donate');
   p = await click(key(p, 'category'), ['custom']);
   p = await click(p.toJSON().custom_id, [], { category: 'Clutch save', description: 'Guild trophy' });
   await click(key(p, 'club:save'));
   assert.equal((await api(url + '/prizes')).length, 0);
-  assert.doesNotMatch((await board(api, guildId)).content, /Guild trophy/);
+  assert.doesNotMatch(JSON.stringify((await board(api, guildId)).embeds[0].toJSON()), /Guild trophy/);
   p = await click('admin:club:review');
   p = await click(key(p, 'pickEvent'), [event.id]);
   let menu = controls(p)[0];
@@ -127,7 +142,12 @@ let server;
   p = await click(menu.custom_id, [pledge]);
   await click(key(p, ':approve:'));
   assert.equal((await api(url + '/prizes'))[0].description, 'Guild trophy');
-  assert.match((await board(api, guildId)).content, /Guild trophy/);
+  const prizeCard = (await board(api, guildId)).embeds[0].toJSON();
+  assert.equal(prizeCard.title, '👑 The spoils of war');
+  assert.match(prizeCard.description, /1 award · 1 prize on the line/);
+  assert.match(prizeCard.fields[0].value, /🎁.*Guild trophy/);
+  p = await click('club:prizes');
+  assert.match(JSON.stringify(p.embeds[0].toJSON()), /Guild trophy/);
   p = await click('club:mine');
   p = await click(key(p, 'detail'), [pledge]);
   p = await click(key(p, 'editPrize'));
@@ -143,7 +163,7 @@ let server;
   menu = controls(p)[0];
   p = await click(menu.custom_id, [menu.options[0].value]);
   assert.match(p.embeds[0].toJSON().description, /New trophy/);
-  assert.doesNotMatch(delivered[0].content, /trophy/);
+  assert.doesNotMatch(delivered[0].embeds[0].toJSON().description, /trophy/);
   await write('/discord/teams/1/members', 'POST', {
     actorDiscordId: '11',
     displayName: 'Moon',

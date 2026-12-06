@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const { base, btn, row, plain, quiet } = require('./community-posts');
+const { base, btn, row, plain, quiet, prizePanel } = require('./community-posts');
 const { pagedMenu } = require('./paged-menu');
 const priv = { flags: MessageFlags.Ephemeral, allowedMentions: quiet };
 const input = (id, label, max, value = '', required = true) => {
@@ -23,7 +23,7 @@ const item = (label, value, description) => ({
   value: String(value),
   ...(description ? { description: String(description).slice(0, 100) } : {}),
 });
-function createCommunityPanel(api) {
+function createCommunityPanel(api, activity = async () => {}) {
   const drafts = new Map();
   function keep(data) {
     const key = randomUUID();
@@ -64,6 +64,20 @@ function createCommunityPanel(api) {
         '**' + title + '**\n' + (pages[n] || 'Nothing listed yet.'),
         nav.length ? [row(...nav)] : [],
       );
+    };
+    const showPrizes = async (selectedEvent, page = 0) => {
+      const all = await api(path + '/' + selectedEvent.id + '/prizes');
+      const awards = [...new Set(all.map((prize) => prize.name))];
+      const pageCount = Math.max(1, Math.ceil(awards.length / 6));
+      const currentPage = Math.max(0, Math.min(page, pageCount - 1));
+      const names = new Set(awards.slice(currentPage * 6, currentPage * 6 + 6));
+      const card = prizePanel(selectedEvent, all.filter((prize) => names.has(prize.name)),
+        { awards: awards.length, prizes: all.length });
+      const buttons = [];
+      if (currentPage > 0) buttons.push(btn('club:prizesFor:' + selectedEvent.id + ':' + (currentPage - 1), 'Previous'));
+      if (currentPage + 1 < pageCount) buttons.push(btn('club:prizesFor:' + selectedEvent.id + ':' + (currentPage + 1), 'Next'));
+      return i.reply({ ...priv, content: '', embeds: card.embeds,
+        components: buttons.length ? [row(...buttons), ...card.components] : card.components });
     };
     if (action === 'history' || action === 'past') {
       const archive = await api(path + '/history');
@@ -117,19 +131,22 @@ function createCommunityPanel(api) {
       if (action === 'save') {
         drafts.delete(eventId);
         const target = path + '/' + draft.event;
-        if (draft.type === 'solo')
+        if (draft.type === 'solo') {
           await write(target + '/solo', 'PUT', {
             actor,
             name: draft.name,
             position: draft.position,
             feature: draft.feature,
           });
-        else
-          await write(target + '/pledges', 'POST', {
+          await activity(i, { title: '🧩 Player looking for a team', description: `${draft.name}${draft.position ? ` · ${draft.position}` : ''}${draft.feature ? ' · Can appear in updates' : ''}`, kind: 'solo', eventId: draft.event });
+        } else {
+          const pledge = await write(target + '/pledges', 'POST', {
             actor,
             category: draft.category,
             description: draft.description,
           });
+          await activity(i, { title: '🎁 Prize pledged', description: `${draft.category} · ${draft.description}`, kind: 'prize', eventId: draft.event, recordId: pledge.id });
+        }
         return update(
           draft.type === 'solo'
             ? 'Your listing is visible in Find a team.'
@@ -180,6 +197,7 @@ function createCommunityPanel(api) {
     }
     if (action === 'withdraw') {
       await write(scoped + '/solo', 'DELETE', { actor });
+      await activity(i, { title: '🧩 Player withdrew their listing', description: 'Looking for a team listing removed.', kind: 'solo', eventId });
       return update('Your listing has been withdrawn.');
     }
     if (action === 'category') {
@@ -211,6 +229,7 @@ function createCommunityPanel(api) {
     }
     if (action === 'winner') {
       await write(scoped + '/awards/' + arg + '/winner', 'PUT', { name: i.fields.getTextInputValue('name') });
+      await activity(i, { title: '🏆 Award winner recorded', description: i.fields.getTextInputValue('name'), kind: 'prize', eventId });
       return say('Winner saved to the prize board and tournament history.');
     }
     if (['revision', 'approve', 'reject', 'remove'].includes(action)) {
@@ -221,11 +240,13 @@ function createCommunityPanel(api) {
         actor,
         ...(action === 'revision' ? { description: i.fields.getTextInputValue('description') } : {}),
       });
+      const verb = { revision: 'edited', approve: 'approved', reject: 'rejected', remove: 'removed' }[action];
+      await activity(i, { title: `🎁 Prize ${verb}`, description: `Pledge #${arg}`, kind: 'prize', eventId, recordId: arg });
       return say('Prize updated.');
     }
     if (action === 'detail') {
       const list = await api(scoped + '/manage' + (staff ? '' : '?actor=' + actor)),
-        p = list.find((p) => p.id === i.values[0]);
+        p = list.find((p) => String(p.id) === String(i.values?.[0] || arg));
       if (!p) return say('Pledge unavailable.');
       const key = eventId + ':' + p.id + ':' + p.revision;
       const controls = staff
@@ -254,18 +275,7 @@ function createCommunityPanel(api) {
         [row(...controls)],
       );
     }
-    if (action === 'prizesFor') {
-      const awards = await api(scoped + '/prizes');
-      return display(
-        'Prize board',
-        awards.map(
-          (p) =>
-            plain(p.name) + ' · ' + plain(p.description) + (p.winner ? ' · Winner: ' + plain(p.winner) : ''),
-        ),
-        'prizesFor:' + eventId,
-        Number(arg || 0),
-      );
-    }
+    if (action === 'prizesFor') return showPrizes(await api('/tournaments/' + eventId), Number(arg || 0));
     const event = eventId && action === 'manageEvent' ? { id: eventId } : await api(path + '/current');
     if (action === 'review') {
       const past = await api(path + '/history');
@@ -350,17 +360,7 @@ function createCommunityPanel(api) {
         ]),
       );
     }
-    if (action === 'prizes') {
-      const awards = await api(target + '/prizes');
-      return display(
-        plain(event.name) + ' · prizes',
-        awards.map(
-          (p) =>
-            plain(p.name) + ' · ' + plain(p.description) + (p.winner ? ' · Winner: ' + plain(p.winner) : ''),
-        ),
-        'prizesFor:' + eid,
-      );
-    }
+    if (action === 'prizes') return showPrizes(event);
     return false;
   };
 }

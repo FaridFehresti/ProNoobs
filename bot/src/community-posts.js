@@ -1,4 +1,4 @@
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, escapeMarkdown } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown } = require('discord.js');
 const base = (guild) => '/discord/community/' + guild;
 const quiet = { parse: [] };
 const plain = (s) =>
@@ -23,9 +23,7 @@ function countdown(post, now = Date.now()) {
     (!event.registration_deadline || Date.parse(event.registration_deadline) > now);
   const openings = ['The lanes are calling', 'Time to rally your stack', 'Smoke up, squad'];
   const title = start - now < 86400000 ? 'Final call before the horn' : openings[sequence % openings.length];
-  const lines = [
-    `**${title}!** ${plain(event.name)} starts <t:${Math.floor(start / 1000)}:R> (<t:${Math.floor(start / 1000)}:F>).`,
-  ];
+  const lines = [];
   if (!players)
     lines.push(
       open
@@ -51,37 +49,57 @@ function countdown(post, now = Date.now()) {
       `${post.soloCount} solo player${post.soloCount === 1 ? ' is' : 's are'} looking for a stack.${names.length ? ' Watch for ' + names.join(', ') + ' in Find a team.' : ''}`,
     );
   }
-  lines.push(
-    'Meet the teams → https://discord.com/channels/' +
-      panel.guild +
-      '/' +
-      panel.channel +
-      '/' +
-      panel.message,
-  );
-  return { content: lines.join('\n\n'), allowedMentions: quiet };
+  const link = `https://discord.com/channels/${panel.guild}/${panel.channel}/${panel.message}`;
+  const embed = new EmbedBuilder()
+    .setColor(0xe86d42)
+    .setAuthor({ name: 'PRONOOBS  •  TOURNAMENT WATCH' })
+    .setTitle(`🏆 ${plain(event.name.slice(0, 180))}`)
+    .setDescription(`**${title}!**\n${lines.join('\n\n')}`.slice(0, 4096))
+    .addFields({ name: '⚔️ The horn sounds', value: `<t:${Math.floor(start / 1000)}:F> · <t:${Math.floor(start / 1000)}:R>` })
+    .setFooter({ text: open ? 'Build your stack. The bracket is waiting.' : 'Follow the action in the registration channel.' });
+  return {
+    content: `🏆 **${plain(event.name.slice(0, 100))}** · tournament update`,
+    embeds: [embed],
+    components: [row(btn('register:panel-start', 'Register', ButtonStyle.Primary), btn('club:find', 'Find a team'),
+      new ButtonBuilder().setLabel('Open registration panel').setStyle(ButtonStyle.Link).setURL(link))],
+    allowedMentions: quiet,
+  };
 }
-function prizePanel(event, prizes = []) {
-  const lines = [
-    '**Tournament prizes**',
-    event ? plain(event.name) : 'The next event hasn’t been announced yet.',
-  ];
-  if (event && !prizes.length) lines.push('The prize pool is open for its first pledge.');
-  for (const p of prizes) {
-    const line =
-      '**' +
-      plain(p.name) +
-      '** · ' +
-      plain(p.description) +
-      (p.winner ? ' · Winner: ' + plain(p.winner) : '');
-    if (lines.join('\n').length + line.length > 1750) {
-      lines.push('Open View prizes for the full board.');
-      break;
+function prizePanel(event, prizes = [], totals = {}) {
+  const grouped = new Map();
+  for (const prize of prizes) {
+    const entries = grouped.get(prize.name) || [];
+    entries.push(prize);
+    grouped.set(prize.name, entries);
+  }
+  const awardCount = totals.awards ?? grouped.size;
+  const prizeCount = totals.prizes ?? prizes.length;
+  const embed = new EmbedBuilder()
+    .setColor(0xf5bd55)
+    .setAuthor({ name: 'PRONOOBS  •  THE BOUNTY BOARD' })
+    .setTitle('👑 The spoils of war')
+    .setDescription(event
+      ? `**${plain(event.name.slice(0, 180))}**\n${awardCount ? `**${awardCount} ${awardCount === 1 ? 'award' : 'awards'} · ${prizeCount} ${prizeCount === 1 ? 'prize' : 'prizes'} on the line**` : 'The treasury is open. The first bounty is waiting for its champion.'}\n\nFrom the first place crown to the wildest rampage, make a play worth remembering.`
+      : 'The next battle is being prepared. The treasury opens when a tournament is announced.')
+    .setFooter({ text: 'Approved pledges appear here • Give a prize to write the next legend' });
+  if (event) {
+    if (!grouped.size) {
+      embed.addFields({ name: '✨ No bounties claimed yet', value: '**Start the prize pool.** Offer something for first place, the biggest save, a rampage, or a moment only your stack could pull off.' });
+    } else {
+      let shown = 0;
+      for (const [name, entries] of grouped) {
+        if (shown === 6) break;
+        const rewards = entries.map((prize) =>
+          `🎁 **${plain(prize.description.slice(0, 280))}**${prize.winner ? `\n👑 Claimed by **${plain(prize.winner.slice(0, 120))}**` : ''}`);
+        embed.addFields({ name: `⚔️ ${plain(name.slice(0, 75))}`, value: rewards.join('\n\n').slice(0, 700) });
+        shown++;
+      }
+      if (grouped.size > shown) embed.addFields({ name: '✦ More rewards await', value: 'Choose **View prizes** to explore the full treasury.' });
     }
-    lines.push(line);
   }
   return {
-    content: lines.join('\n'),
+    content: '',
+    embeds: [embed],
     allowedMentions: quiet,
     components: [
       row(
@@ -97,34 +115,42 @@ async function board(api, guild) {
   const event = await api(base(guild) + '/current');
   return prizePanel(event, event ? await api(base(guild) + '/' + event.id + '/prizes') : []);
 }
+async function sendCountdown(client, api, guild, force = false) {
+  const path = base(guild) + '/countdown';
+  const due = await api(path, { method: 'POST', body: JSON.stringify({ force }) });
+  if (!due) return null;
+  try {
+    const channel = await client.channels.fetch(due.panel.channel);
+    const sent = await channel.send(countdown(due));
+    await api(path + '/' + due.post, { method: 'PATCH', body: JSON.stringify({ message: sent.id }) });
+    return sent;
+  } catch (error) {
+    if (error.status >= 400 && error.status < 500)
+      await api(path + '/' + due.post, { method: 'PATCH', body: JSON.stringify({ failed: true }) });
+    throw error;
+  }
+}
 async function tick(client, api) {
   const panels = await api('/discord/community/panels');
   for (const panel of panels) {
     try {
       if (!client.guilds.cache.has(panel.guild)) continue;
+      if (panel.kind === 'admin') continue;
       const channel = await client.channels.fetch(panel.channel);
       if (!channel?.isTextBased()) continue;
       if (panel.kind === 'prizes') {
         const payload = await board(api, panel.guild);
         const msg = await channel.messages.fetch(panel.message);
-        if (msg.content !== payload.content) await msg.edit(payload);
+        const displayed = msg.embeds[0];
+        const desired = payload.embeds[0].toJSON();
+        if (msg.content !== payload.content || displayed?.title !== desired.title ||
+            displayed?.description !== desired.description || displayed?.color !== desired.color ||
+            JSON.stringify(displayed?.fields.map(({ name, value }) => ({ name, value }))) !==
+              JSON.stringify((desired.fields || []).map(({ name, value }) => ({ name, value }))) ||
+            displayed?.footer?.text !== desired.footer?.text) await msg.edit(payload);
         continue;
       }
-      const path = base(panel.guild) + '/countdown';
-      const due = await api(path, { method: 'POST' });
-      if (!due) continue;
-      // Resolve the destination from the claim if staff moved the panel during this poll.
-      let sent;
-      try {
-        const dest =
-          due.panel.channel === channel.id ? channel : await client.channels.fetch(due.panel.channel);
-        sent = await dest.send(countdown(due));
-      } catch (e) {
-        if (e.status >= 400 && e.status < 500)
-          await api(path + '/' + due.post, { method: 'PATCH', body: JSON.stringify({ failed: true }) });
-        throw e;
-      }
-      await api(path + '/' + due.post, { method: 'PATCH', body: JSON.stringify({ message: sent.id }) });
+      await sendCountdown(client, api, panel.guild);
     } catch (e) {
       console.error('Community panel update failed', panel.guild, panel.kind, e.message);
     }
@@ -146,4 +172,4 @@ function startCommunityPosts(client, api) {
   void run();
   setInterval(run, 60_000).unref();
 }
-module.exports = { base, btn, row, plain, quiet, countdown, prizePanel, board, tick, startCommunityPosts };
+module.exports = { base, btn, row, plain, quiet, countdown, prizePanel, board, sendCountdown, tick, startCommunityPosts };

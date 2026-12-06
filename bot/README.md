@@ -4,7 +4,7 @@ This bot keeps a Discord Gateway connection and uses the ProNoobs API for tourna
 
 Run `/admin panel setup` once. Choose **Admin dashboard** and select a private staff channel. The bot posts a permanent dashboard with buttons to create/manage tournaments, review registrations, inspect teams, and update player name/MMR. Dropdowns show record names, so admins don't need to look up or type IDs. Admin permissions are checked both by Discord and in the bot when each control is used.
 
-Apply backend migrations through 006 before updating the bot. Staff can choose **Send announcement** to post in a channel, mention a role, DM selected members, or choose a team by name. Team announcements can mention its role or DM linked players. The preview identifies the audience and skipped players. **Announcement history** shows the message and delivery counts across restarts. Unknown means delivery could not be confirmed.
+Apply backend migrations through 007 before updating the bot. Staff can choose **Send announcement** to post in a channel, mention a role, DM selected members, or choose a team by name. Team announcements can mention its role or DM linked players. The preview identifies the audience and skipped players. **Announcement history** shows the message and delivery counts across restarts. Unknown means delivery could not be confirmed.
 
 Use `/admin panel setup` to post the current admin dashboard in a staff channel and registration panel in a public channel. Repost each once after upgrading to show the new buttons. Members can open **Manage my team** even when registration is closed, edit their roster, or use **Change logo** and reply to the bot’s DM with an image. Registration and team management are available directly from the posted panel.
 
@@ -54,3 +54,7 @@ After upgrading, use `/admin panel setup` to publish the registration, prize, an
 **Find a team** lists recruiting registered teams and solo players. Players preview their listing and can separately opt in to appear by name in countdowns. The bot never pings players in countdowns.
 
 In the prize channel, members can pledge a prize under a standard or custom award and edit it under **My pledges**. Staff use **Manage prizes** to approve, reject, remove, or record winners. The public board refreshes within a minute. Staff can include approved awards in a manual announcement preview. Past event rosters are recorded as team names at closure; approved prizes and recorded winners remain accessible through **Tournament history**.
+
+The public registration and prize messages, the staff dashboard, and scheduled countdowns use Discord embed cards. Staff can press **Post tournament update** in the dashboard to send a countdown immediately. This uses the same registration channel and records the post, so the next automatic update follows 72 hours later. Repost the staff and registration panels after upgrading to show the revised cards and button.
+
+After migration 007, repost the **Admin dashboard** with `/admin panel setup` in the staff channel. This saves the channel for activity cards when members create or edit teams, register, list themselves as looking for a team, or submit and revise prizes. Cards have buttons that open the related staff controls. Staff decisions also post activity cards. The bot needs Send Messages and Embed Links in that channel.

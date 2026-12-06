@@ -1,4 +1,4 @@
-const {base, board} = require('./community-posts');
+const {base, board, sendCountdown} = require('./community-posts');
 const { createAnnouncements } = require('./announcements');
 const { pagedMenu } = require('./paged-menu');
 const {
@@ -94,7 +94,13 @@ function editPlayerModal(teamId, playerId) {
 
 function dashboardMessage() {
   return {
-    content: '👋 **Welcome to the ProNoobs Admin Hub**\nManage tournaments, registrations, teams, and players. Use **Announcements** to post to a channel, notify a role, or message selected members. Your controls and previews are private; the final message goes only to the audience you choose.',
+    content: '',
+    embeds: [new EmbedBuilder()
+      .setColor(0x9b7de4)
+      .setAuthor({ name: 'PRONOOBS  •  STAFF CONTROL' })
+      .setTitle('🛡️ Tournament command center')
+      .setDescription('Keep the bracket moving. Manage entries, rally the server, and share the next tournament update from here.')
+      .setFooter({ text: 'Controls and previews are visible only to staff.' })],
     components: [
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('admin:dashboard:tournaments').setLabel('Manage tournaments').setStyle(ButtonStyle.Primary),
@@ -106,6 +112,7 @@ function dashboardMessage() {
         new ButtonBuilder().setCustomId('admin:dashboard:broadcast').setLabel('Send announcement').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('admin:club:review').setLabel('Manage prizes').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('admin:dashboard:history').setLabel('Announcement history').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('admin:dashboard:countdown').setLabel('Post tournament update').setStyle(ButtonStyle.Success),
       ),
     ],
     allowedMentions: { parse: [] },
@@ -176,15 +183,12 @@ function tournamentOptions(tournaments) {
 
 function registrationPanelMessage() {
   const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle('🏆 Welcome to the ProNoobs Tournament')
-    .setDescription('Bring your full squad or start with the players you have. Add friends from this server or enter off-server teammates by their Dota name, then review your roster before confirming.')
-    .addFields(
-      { name: '1 · Choose an event', value: 'See which tournaments are accepting teams.', inline: false },
-      { name: '2 · Build your roster', value: 'Search server members or enter teammates manually. You can keep recruiting after you register.', inline: false },
-      { name: '3 · Review and confirm', value: 'Check your team and tournament before submitting.', inline: false },
-    )
-    .setFooter({ text: 'Creating a team saves its roster. Confirm registration to enter the event.' });
+    .setColor(0xe86d42)
+    .setAuthor({ name: 'PRONOOBS  •  THE BRACKET STARTS HERE' })
+    .setTitle('⚔️ Ready to queue?')
+    .setDescription('Bring your five or build a stack as you go. Choose an event, set up your roster, then confirm your place in the tournament.')
+    .addFields({ name: 'Flying solo?', value: 'Find a recruiting team or let captains find you.' })
+    .setFooter({ text: 'You can keep recruiting after you register.' });
   return {
     content: '',
     embeds: [embed],
@@ -202,7 +206,7 @@ function registrationPanelMessage() {
   };
 }
 
-function createAdminPanel({ api, teamEmbed }) {
+function createAdminPanel({ api, teamEmbed, activity = async () => {} }) {
   const announcements = createAnnouncements(api);
   async function publish(interaction) {
     await interaction.deferReply({ flags: EPHEMERAL });
@@ -213,7 +217,7 @@ function createAdminPanel({ api, teamEmbed }) {
     }
     const message = type === 'admin' ? dashboardMessage() : type === 'prizes' ? await board(api, interaction.guildId) : registrationPanelMessage();
     const posted = await channel.send(message);
-    if (type === 'registration' || type === 'prizes') await api(base(interaction.guildId) + '/panels/' + type, {
+    if (['registration', 'prizes', 'admin'].includes(type)) await api(base(interaction.guildId) + '/panels/' + type, {
       method: 'PUT', body: JSON.stringify({channel: channel.id, message: posted.id}),
     });
     const label = type === 'admin' ? 'Admin dashboard' : type === 'prizes' ? 'Prize board' : 'Registration panel';
@@ -298,6 +302,27 @@ function createAdminPanel({ api, teamEmbed }) {
         if (action === 'tournaments') return showTournamentList(interaction);
         if (action === 'registrations') return showRegistrationTournamentList(interaction);
         if (action === 'teams') return showTeamList(interaction);
+        if (action === 'countdown') {
+          await interaction.deferReply({ flags: EPHEMERAL });
+          const sent = await sendCountdown(interaction.client, api, interaction.guildId, true);
+          return interaction.editReply(sent
+            ? `Tournament update posted in <#${sent.channelId}>.`
+            : 'Set up the registration panel and a future tournament start time first.');
+        }
+      }
+      if (section === 'team' && action === 'open') {
+        await interaction.deferReply({ flags: EPHEMERAL });
+        const team = await api(`/teams/${parts[0]}`);
+        return interaction.editReply({ content: 'Team roster', embeds: [teamEmbed(team)], components: teamComponents(team) });
+      }
+      if (section === 'registration' && action === 'open') {
+        const [tournamentId, registrationId] = parts;
+        await interaction.deferReply({ flags: EPHEMERAL });
+        const entries = await api(`/tournaments/${tournamentId}/registrations`);
+        const entry = entries.find((item) => String(item.id) === registrationId);
+        if (!entry) return interaction.editReply('This registration is no longer available.');
+        return interaction.editReply({ content: `**${clean(entry.team_name)}** · ${entry.status}`,
+          components: [registrationButtons(entry.id, tournamentId, entry.status)] });
       }
       if (section === 'tournament' && action === 'status') {
         const [id, status] = parts;
@@ -313,6 +338,7 @@ function createAdminPanel({ api, teamEmbed }) {
         const [id, tournamentId, status] = parts;
         await interaction.deferUpdate();
         const registration = await api(`/registrations/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+        await activity(interaction, { title: `📋 Registration ${status}`, description: `Team #${registration.team_id} · tournament #${tournamentId}`, kind: 'registration', eventId: tournamentId, recordId: id });
         return interaction.editReply({
           content: `Registration #${registration.id} · **${clean(registration.team_name || `Team ${registration.team_id}`, 100)}** is now **${registration.status}**.`,
           components: [
@@ -397,6 +423,7 @@ function createAdminPanel({ api, teamEmbed }) {
             maxTeams,
           }),
         });
+        await activity(interaction, { title: '🏆 Tournament created', description: tournament.name });
         return interaction.reply({
           content: `Created **${clean(tournament.name, 100)}** as an upcoming tournament. Open registration when you are ready.`,
           components: [new ActionRowBuilder().addComponents(
@@ -420,6 +447,7 @@ function createAdminPanel({ api, teamEmbed }) {
         if (deadline) payload.registrationDeadline = deadline.toLowerCase() === 'none' ? null : datePayload(deadline, 'Registration deadline');
         if (maxTeamsInput) payload.maxTeams = maxTeamsInput.toLowerCase() === 'unlimited' ? null : positiveLimit(maxTeamsInput);
         const tournament = await api(`/tournaments/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        await activity(interaction, { title: '✏️ Tournament updated', description: tournament.name });
         return interaction.reply({ content: 'Tournament details saved.', embeds: [tournamentEmbed(tournament)], components: statusButtons(tournament), flags: EPHEMERAL });
       }
       if (interaction.customId.startsWith('admin:player:save:')) {
