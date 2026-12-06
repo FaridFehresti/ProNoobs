@@ -6,6 +6,7 @@ const {
   StringSelectMenuBuilder,
   MessageFlags,
 } = require('discord.js');
+const { withDashboard } = require('./admin-navigation');
 const sessions = new Map();
 
 function render(session, id, page) {
@@ -55,7 +56,10 @@ async function turnPage(interaction, isAdmin) {
     page < 0 ||
     page * 25 >= session.items.length
   ) {
-    return interaction.reply({ content: 'Reopen the list from its panel.', flags: MessageFlags.Ephemeral });
+    const payload = { content: 'Reopen the list from its panel.', flags: MessageFlags.Ephemeral };
+    const adminList = session?.key.startsWith('admin:') || interaction.message?.components?.some((row) =>
+      row.components.some((control) => control.customId?.startsWith('admin:')));
+    return interaction.reply(adminList ? withDashboard(payload) : payload);
   }
   const extra = interaction.message.components.filter(
     (row) => !row.components.some((c) => c.customId === session.key || c.customId?.startsWith('list:')),

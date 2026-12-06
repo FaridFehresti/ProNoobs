@@ -97,6 +97,9 @@ const server = app.listen(0, '127.0.0.1');
     };
     await dispatch(i);
     assert.ok(output, customId);
+    if (admin && customId.startsWith('admin:') && !output.toJSON?.().custom_id && customId !== 'admin:dashboard:home')
+      assert.ok(output.components?.some((row) => row.toJSON().components.some((control) =>
+        control.custom_id === 'admin:dashboard:home')), `${customId} needs a dashboard button`);
     return output;
   }
   const controls = (p) => p.components.flatMap((r) => r.toJSON().components);
@@ -147,6 +150,12 @@ const server = app.listen(0, '127.0.0.1');
   loadBot(); // Rebuild all in-memory handlers while keeping the database.
   const history = await call('button', 'admin:dashboard:history');
   assert.match(history.content, /1 delivered/);
+  let current = await call('button', 'admin:dashboard:tournaments');
+  assert.match(current.embeds[0].toJSON().title, /Cup/);
+  assert.ok(key(current, 'admin:tournament:delete:'));
+  current = await call('button', 'admin:dashboard:create');
+  assert.match(current.content, /still active/);
+  await call('button', 'admin:dashboard:teams');
   let p = await call('button', 'register:panel-mine');
   const sel = key(p, 'team:player:');
   p = await call('string', sel, [String((await peer.json()).members[1].id)]);
@@ -154,8 +163,10 @@ const server = app.listen(0, '127.0.0.1');
   p = await call('modal', p.toJSON().custom_id, [], { name: 'Edited', mmr: '45' });
   assert.match(p.content, /Player updated/);
   p = await call('button', 'register:panel-start');
-  assert.ok(key(p, 'register:tournament'));
+  assert.ok(key(p, 'register:review:'));
   user.id = '77';
+  p = await call('button', 'register:panel-start');
+  assert.equal(p.toJSON().custom_id, 'register:team-details');
   p = await call('button', 'register:panel-mine');
   p = await call('button', key(p, 'team:create'));
   p = await call('modal', p.toJSON().custom_id, [], {
@@ -167,7 +178,6 @@ const server = app.listen(0, '127.0.0.1');
   p = await call('button', key(p, 'register:accept-agreement'));
   assert.match(p.content, /Team created/);
   p = await call('button', 'register:panel-start');
-  p = await call('string', key(p, 'register:tournament'), ['1']);
   p = await call('button', key(p, 'register:review:'));
   assert.match(p.content, /Check/);
   const api = async (path, method, body) =>
@@ -179,7 +189,6 @@ const server = app.listen(0, '127.0.0.1');
   await api('/tournaments/1', 'PATCH', { maxTeams: 2 });
   p = await call('button', key(p, 'register:submit:'));
   assert.match(p.content, /Registration submitted/);
-  await api('/tournaments/1', 'PATCH', { status: 'completed' });
   p = await call('button', 'register:panel-mine');
   assert.match(p.content, /Team roster/);
   const png = Buffer.from('89504e470d0a1a0a', 'hex');
@@ -201,10 +210,26 @@ const server = app.listen(0, '127.0.0.1');
   p = await call('button', key(p, 'team:logo-help:'));
   assert.match(p.content, /Logo updated/);
   p = await call('button', 'admin:dashboard:registrations');
-  p = await call('string', key(p, 'admin:registration:tournament'), ['1']);
   p = await call('string', key(p, 'admin:registration:entry'), ['3']);
   p = await call('button', key(p, ':approved'));
   assert.match(p.content, /approved/);
+  await api('/tournaments/1', 'PATCH', { status: 'completed' });
+  p = await call('button', 'register:panel-mine');
+  assert.match(p.content, /Team roster/);
+  const archived = await api('/tournaments', 'POST', { name: 'Archive to remove', status: 'completed' });
+  const old = await archived.json();
+  p = await call('button', 'admin:dashboard:past');
+  p = await call('string', key(p, 'admin:tournament:select'), [String(old.id)]);
+  p = await call('button', key(p, 'admin:tournament:delete:'));
+  assert.match(p.content, /permanently removes/);
+  p = await call('button', key(p, 'admin:tournament:cancelDelete'));
+  assert.match(p.content, /kept/);
+  p = await call('button', 'admin:dashboard:past');
+  p = await call('string', key(p, 'admin:tournament:select'), [String(old.id)]);
+  p = await call('button', key(p, 'admin:tournament:delete:'));
+  p = await call('button', key(p, 'admin:tournament:confirmDelete'));
+  assert.match(p.content, /Deleted/);
+  assert.equal((await api('/tournaments/' + old.id, 'GET')).status, 404);
   const choices = Array.from({ length: 51 }, (_, i) => ({ label: 'Team ' + i, value: String(i) }));
   const paging = require('../src/paged-menu');
   const rows = paging.pagedMenu(user.id, 'register:panel:team-select', 'Teams', choices);
@@ -221,6 +246,14 @@ const server = app.listen(0, '127.0.0.1');
     () => false,
   );
   assert.equal(page.components[0].toJSON().components[0].options[0].value, '25');
+  let stale;
+  await paging.turnPage({
+    customId: 'list:expired:0', user, message: { components: history.components.map((row) => ({
+      components: row.toJSON().components.map((control) => ({ customId: control.custom_id })),
+    })) },
+    reply: async (payload) => { stale = payload; },
+  }, () => true);
+  assert.ok(controls(stale).some((control) => control.custom_id === 'admin:dashboard:home'));
   console.log(
     'PASS: dispatcher, permission gate, announcement modes, cancel, concurrent confirmation, partial failure, team skips, history and roster editing',
   );

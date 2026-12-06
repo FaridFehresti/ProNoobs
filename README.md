@@ -19,6 +19,7 @@ psql -d pronoobs -f backend/migrations/004_discord_team_flows.sql
 psql -d pronoobs -f backend/migrations/005_announcements.sql
 psql -d pronoobs -f backend/migrations/006_tournament_community.sql
 psql -d pronoobs -f backend/migrations/007_staff_activity_channel.sql
+psql -d pronoobs -f backend/migrations/008_single_active_tournament.sql
 cd backend
 pnpm install
 ```
@@ -35,7 +36,7 @@ The API listens on port `3000` by default. `GET /health` checks the database con
 
 Public read routes:
 
-- `GET /api/tournaments` and `GET /api/tournaments/:id`
+- `GET /api/tournaments`, `GET /api/tournaments/current`, and `GET /api/tournaments/:id`
 - `GET /api/teams` and `GET /api/teams/:id` (include team name, captain's Discord name, agreement acceptance, and roster with player MMR)
 - `GET /api/tournaments/:id/registrations`
 
@@ -43,6 +44,7 @@ Write routes require the `X-API-Key` header set to `ADMIN_API_KEY`:
 
 - `POST /api/tournaments` — create a tournament. Set status to `registration_open` to accept entries.
 - `PATCH /api/tournaments/:id` — update tournament details or status.
+- `DELETE /api/tournaments/:id` — permanently remove a tournament and its related records after staff confirmation.
 - `POST /api/teams` — create a team with its captain's Discord name, accepted captain agreement, and exactly five members. Each member needs `displayName` (Steam/Dota name) and integer `mmr`.
 - Discord bot routes (all require the bot's `X-API-Key`): `GET /api/discord/tournaments/open`, `GET /api/discord/teams/mine?discordId=...`, `POST /api/discord/teams`, and captain-owned `PATCH /api/discord/teams/:id`, `POST /api/discord/teams/:id/members`, `PATCH /api/discord/teams/:id/members/:playerId`, `DELETE /api/discord/teams/:id/members/:playerId`, and `POST /api/discord/teams/:id/registrations`.
 - `PUT /api/teams/:id/logo` — upload one PNG, JPEG, or WebP logo (multipart file field `logo`, maximum 5 MB). Team responses include a relative `logoUrl` when uploaded.
@@ -71,7 +73,7 @@ Example Discord team payload:
 
 ### Discord registration experience
 
-`/register` lists open tournaments and remaining spots. A captain can register an existing team or create one with a modal for team name, Dota name, and MMR. The bot shows the captain agreement before it saves the team. A new team can be registered immediately or continue recruiting; `/team` displays its roster and lets the captain add an unlinked teammate by Dota name and MMR. `/help` lists member and admin commands. Admins run `/admin panel setup` once to post a persistent admin dashboard in a private staff channel; tournament, registration, team, and player controls then use buttons, modals, and dropdowns without manual record IDs. A separate setup posts the persistent registration button in the public register channel. Discord account identity supplies the captain's Discord ID and display name. The bot uses `ADMIN_API_KEY` only on the server and returns API errors to the captain.
+`/register` opens the current tournament directly. A captain can register an existing team or create one with a modal for team name, Dota name, and MMR. The bot shows the captain agreement before it saves the team. A new team can be registered immediately or continue recruiting; `/team` displays its roster and lets the captain add an unlinked teammate by Dota name and MMR. `/help` lists member and admin commands. Admins run `/admin panel setup` once to post a persistent admin dashboard in a private staff channel; tournament, registration, team, and player controls then use buttons, modals, and dropdowns without manual record IDs. A separate setup posts the persistent registration button in the public register channel. Discord account identity supplies the captain's Discord ID and display name. The bot uses `ADMIN_API_KEY` only on the server and returns API errors to the captain.
 
 The legacy admin endpoint's example team payload remains:
 

@@ -37,6 +37,18 @@ let server;
   };
   const t = await request('/tournaments', 'POST', { name: 'Cup', maxTeams: 1 }, 201);
   await request('/tournaments/' + t.id, 'PATCH', { status: 'registration_open' });
+  assert.equal((await request('/tournaments/current')).id, t.id);
+  await request('/tournaments', 'POST', { name: 'Another active cup' }, 409);
+  const past = await request('/tournaments', 'POST', { name: 'Old Cup', status: 'completed' }, 201);
+  await request('/tournaments/' + past.id, 'PATCH', { status: 'upcoming' }, 409);
+  const { rows: [award] } = await pool.query(
+    'INSERT INTO tournament_awards(guild,event,name) VALUES($1,$2,$3) RETURNING id', ['1', past.id, 'First place']);
+  await pool.query('INSERT INTO prize_pledges(guild,event,donor,award,description) VALUES($1,$2,$3,$4,$5)',
+    ['1', past.id, '11', award.id, 'Old trophy']);
+  await request('/tournaments/' + past.id, 'DELETE', undefined);
+  await request('/tournaments/' + past.id, 'GET', undefined, 404);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM prize_pledges WHERE event=$1', [past.id])).rows[0].n, 0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM tournament_archives WHERE event=$1', [past.id])).rows[0].n, 0);
   const teams = [];
   for (const captain of ['11', '22'])
     teams.push(

@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { base, btn, row, plain, quiet, prizePanel } = require('./community-posts');
 const { pagedMenu } = require('./paged-menu');
+const { withDashboard } = require('./admin-navigation');
 const priv = { flags: MessageFlags.Ephemeral, allowedMentions: quiet };
 const input = (id, label, max, value = '', required = true) => {
   const field = new TextInputBuilder()
@@ -45,8 +46,10 @@ function createCommunityPanel(api, activity = async () => {}) {
     const guild = i.guildId,
       actor = i.user.id,
       path = base(guild);
-    const say = (content, components = []) => i.reply({ ...priv, content, components });
-    const update = (content, components = []) => i.update({ content, components, allowedMentions: quiet });
+    const say = (content, components = []) => i.reply(staff
+      ? withDashboard({ ...priv, content, components }) : { ...priv, content, components });
+    const update = (content, components = []) => i.update(staff
+      ? withDashboard({ content, components, allowedMentions: quiet }) : { content, components, allowedMentions: quiet });
     const options = (key, title, items) => (items.length ? pagedMenu(actor, prefix + key, title, items) : []);
     const write = (url, method, body) => api(url, { method, body: JSON.stringify(body) });
     const scoped = eventId ? path + '/' + eventId : null;
@@ -278,14 +281,21 @@ function createCommunityPanel(api, activity = async () => {}) {
     if (action === 'prizesFor') return showPrizes(await api('/tournaments/' + eventId), Number(arg || 0));
     const event = eventId && action === 'manageEvent' ? { id: eventId } : await api(path + '/current');
     if (action === 'review') {
+      if (event) {
+        const list = await api(path + '/' + event.id + '/manage');
+        return say(
+          `**Manage prizes · ${plain(event.name)}**\n${list.length ? 'Choose a pledge to review.' : 'No pledges to review yet.'}`,
+          [...options('detail:' + event.id, 'Choose pledge',
+            list.map((p) => item(p.name, p.id, p.status + ' · ' + p.description))),
+          row(btn('admin:club:archive', 'Past tournaments'))],
+        );
+      }
+    }
+    if (action === 'review' || action === 'archive') {
       const past = await api(path + '/history');
-      const items = [
-        ...(event ? [item(event.name, event.id, 'Current tournament')] : []),
-        ...past.map((e) => item(e.name, e.event, 'Archived · record winners')),
-      ];
       return say(
-        '**Manage prizes**\nChoose a tournament to review pledges or record a winner.',
-        options('pickEvent', 'Choose tournament', items),
+        '**Past tournament prizes**\nChoose a finished tournament to review pledges or record a winner.',
+        options('pickEvent', 'Choose tournament', past.map((e) => item(e.name, e.event, 'Archived · record winners'))),
       );
     }
     if (action === 'pickEvent' || action === 'manageEvent' || action === 'mine') {

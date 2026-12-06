@@ -23,6 +23,7 @@ const {
 } = require('discord.js');
 const { createAdminPanel } = require('./admin-panel');
 const { createActivityLog } = require('./activity-log');
+const { withDashboard } = require('./admin-navigation');
 
 const required = ['DISCORD_BOT_TOKEN', 'DISCORD_CLIENT_ID', 'ADMIN_API_KEY'];
 for (const name of required) {
@@ -215,7 +216,7 @@ function isAdmin(interaction) {
 function helpMessage() {
   return [
     '👋 **Welcome to ProNoobs Dota!**',
-    '**Register for a tournament** — choose an open event, review your roster, then confirm.',
+    '**Register for the current tournament** — review your roster, then confirm.',
     '**Manage my team** — create a team, edit players, or upload a logo even when registration is closed.',
     '**Browse teams** — view rosters and recruiting status.',
     'Staff can publish the public and staff panels with `/admin panel setup`.',
@@ -223,34 +224,28 @@ function helpMessage() {
 }
 
 async function beginRegistration(interaction) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const tournaments = await api('/discord/tournaments/open');
   if (!tournaments.length) {
-    await interaction.editReply({
+    await interaction.reply({
       embeds: [new EmbedBuilder()
         .setColor(0xf0ad4e)
         .setTitle('No registrations open right now')
-        .setDescription('There are no tournaments accepting teams at the moment. Please check the announcements channel and try again later.')
+        .setDescription('The current tournament is not accepting teams right now. Please check back soon.')
         .setFooter({ text: 'Your team details have not been submitted.' })],
       components: [],
+      flags: MessageFlags.Ephemeral,
     });
     return;
   }
-  const select = pagedMenu(interaction.user.id, 'register:tournament', 'Choose an open tournament', tournaments.map((tournament) => ({
-      label: tournament.name.slice(0, 100),
-      description: tournament.spotsRemaining === null
-        ? 'Registration is open'
-        : `${tournament.spotsRemaining} spots remaining`.slice(0, 100),
-      value: String(tournament.id),
-    })));
-  await interaction.editReply({
-    embeds: [new EmbedBuilder()
-      .setColor(0x5865f2)
-      .setTitle('👋 Welcome to ProNoobs Dota')
-      .setDescription('Choose an open tournament to get started. You can bring a full squad, add players from this server, or enter teammates who have not joined yet. We’ll show you the full roster before you confirm.')
-      .addFields({ name: '🏆 Open tournaments', value: `${tournaments.length} available` })],
-    components: select,
-  });
+  const tournamentId = tournaments[0].id;
+  const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
+  pendingRegistrations.set(interaction.user.id, { tournamentId });
+  if (teams.length) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    await showRosterStep(interaction, teams[0].id, tournamentId);
+  } else {
+    await interaction.showModal(registrationModal(tournaments[0].name));
+  }
 }
 
 const activity = createActivityLog(api);
@@ -265,10 +260,10 @@ async function runAdminCommand(interaction) {
   return adminPanel.publish(interaction);
 }
 
-function registrationModal() {
+function registrationModal(tournamentName) {
   return new ModalBuilder()
     .setCustomId('register:team-details')
-    .setTitle('Create your team')
+    .setTitle(tournamentName ? `Join ${String(tournamentName).slice(0, 38)}` : 'Create your team')
     .addComponents(
       new ActionRowBuilder().addComponents(new TextInputBuilder()
         .setCustomId('teamName').setLabel('Team name').setStyle(TextInputStyle.Short).setMaxLength(80).setRequired(true)),
@@ -414,7 +409,7 @@ client.on('interactionCreate', async (interaction) => {
         return;
       }
       const handled = interaction.customId.startsWith('admin:club:') ? await communityPanel(interaction) : await adminPanel.handle(interaction);
-      if (handled === false) await interaction.reply({ content: 'That panel action is no longer available. Reopen the admin dashboard.', flags: MessageFlags.Ephemeral });
+      if (handled === false) await interaction.reply(withDashboard({ content: 'That panel action is no longer available. Reopen the admin dashboard.', flags: MessageFlags.Ephemeral }));
       return;
     }
 
@@ -449,24 +444,25 @@ client.on('interactionCreate', async (interaction) => {
 
     if (interaction.isButton() && interaction.customId === 'register:panel-tournaments') {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const tournaments = await api('/discord/tournaments/open');
-      if (!tournaments.length) {
+      const tournament = await api('/tournaments/current');
+      if (!tournament) {
         await interaction.editReply({
-          embeds: [new EmbedBuilder().setColor(0xf0ad4e).setTitle('No open tournaments yet').setDescription('Check back soon, or browse teams while you wait.')],
+          embeds: [new EmbedBuilder().setColor(0xf0ad4e).setTitle('No current tournament').setDescription('Check back soon, or browse teams while you wait.')],
           components: [new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('register:panel-teams').setLabel('Browse teams').setStyle(ButtonStyle.Primary),
           )],
         });
         return;
       }
-      const menu = pagedMenu(interaction.user.id, 'register:panel:tournament-select', 'Choose a tournament to register for', tournaments.map((tournament) => ({
-          label: String(tournament.name).slice(0, 100),
-          description: tournament.spotsRemaining === null ? 'Registration is open' : `${tournament.spotsRemaining} places left`.slice(0, 100),
-          value: String(tournament.id),
-        })));
       await interaction.editReply({
-        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('🏆 Open tournaments').setDescription('Choose an event to start your registration. You’ll review your team before submitting.')],
-        components: menu,
+        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle(`🏆 ${tournament.name.slice(0, 200)}`)
+          .setDescription(tournament.description || 'The next battle is on the board.')
+          .addFields({ name: 'Status', value: tournament.status.replace(/_/g, ' ') })],
+        components: tournament.status === 'registration_open' &&
+          (!tournament.registration_deadline || Date.parse(tournament.registration_deadline) > Date.now())
+          ? [new ActionRowBuilder().addComponents(new ButtonBuilder()
+            .setCustomId('register:panel-start').setLabel('Register now').setStyle(ButtonStyle.Success))]
+          : [],
       });
       return;
     }
@@ -474,7 +470,7 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isButton() && interaction.customId === 'register:panel-help') {
       await interaction.reply({
         embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('How tournament registration works')
-          .setDescription('1️⃣ Choose an open tournament.\n2️⃣ Create or select your team. Search for server members or add teammates by Dota name.\n3️⃣ Review your roster and confirm. You can keep recruiting afterward.')],
+          .setDescription('1️⃣ Create or open your team for the current tournament.\n2️⃣ Add server members or teammates by Dota name.\n3️⃣ Review your roster and confirm. You can keep recruiting afterward.')],
         components: [new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId('register:panel-start').setLabel('Start registration').setStyle(ButtonStyle.Success),
         )],
@@ -615,17 +611,7 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isStringSelectMenu() && interaction.customId === 'register:tournament') {
-      const tournamentId = Number(interaction.values[0]);
-      const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
-      if (teams.length) {
-        const team = teams[0];
-        pendingRegistrations.set(interaction.user.id, { tournamentId });
-        await interaction.deferUpdate();
-        await showRosterStep(interaction, team.id, tournamentId);
-      } else {
-        pendingRegistrations.set(interaction.user.id, { tournamentId });
-        await interaction.showModal(registrationModal());
-      }
+      await beginRegistration(interaction);
       return;
     }
 
@@ -644,22 +630,12 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.isStringSelectMenu() && interaction.customId === 'register:panel:tournament-select') {
-      const tournamentId = Number(interaction.values[0]);
-      const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
-      pendingRegistrations.set(interaction.user.id, { tournamentId });
-      if (teams.length) {
-        await interaction.deferUpdate();
-        await showRosterStep(interaction, teams[0].id, tournamentId);
-      } else {
-        await interaction.showModal(registrationModal());
-      }
+      await beginRegistration(interaction);
       return;
     }
 
     if (interaction.isButton() && interaction.customId.startsWith('register:create:')) {
-      const tournamentId = Number(interaction.customId.split(':')[2]);
-      pendingRegistrations.set(interaction.user.id, { tournamentId });
-      await interaction.showModal(registrationModal());
+      await beginRegistration(interaction);
       return;
     }
 
@@ -982,10 +958,12 @@ client.on('interactionCreate', async (interaction) => {
   } catch (error) {
     console.error(`Interaction failed (${interaction.id}):`, error);
     const message = errorMessage(error);
+    const payload = { content: message, flags: MessageFlags.Ephemeral };
+    const staffError = (interaction.customId?.startsWith('admin:') || interaction.commandName === 'admin') && isAdmin(interaction);
     if (interaction.deferred || interaction.replied) {
-      await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.followUp(staffError ? withDashboard(payload) : payload).catch(() => {});
     } else {
-      await interaction.reply({ content: message, flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.reply(staffError ? withDashboard(payload) : payload).catch(() => {});
     }
   }
 });

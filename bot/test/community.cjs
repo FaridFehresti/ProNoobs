@@ -49,6 +49,7 @@ let server;
     fetch: async () => ({ send: async (message) => activityMessages.push(message) }),
   } } }, { title: 'Prize pledged', description: 'Clutch save', kind: 'prize', eventId: '1', recordId: '2' });
   assert.equal(activityMessages[0].components[0].toJSON().components[0].custom_id, 'admin:club:detail:1:2');
+  assert.equal(activityMessages[0].components[0].toJSON().components[1].custom_id, 'admin:dashboard:home');
   await createActivityLog(api)({ guildId, user: { id: '781' }, client: { channels: {
     fetch: async () => ({ send: async (message) => activityMessages.push(message) }),
   } } }, { title: 'Award winner recorded', description: 'Moon', kind: 'prize', eventId: '1' });
@@ -136,10 +137,11 @@ let server;
   assert.equal((await api(url + '/prizes')).length, 0);
   assert.doesNotMatch(JSON.stringify((await board(api, guildId)).embeds[0].toJSON()), /Guild trophy/);
   p = await click('admin:club:review');
-  p = await click(key(p, 'pickEvent'), [event.id]);
+  assert.ok(controls(p).some((control) => control.custom_id === 'admin:dashboard:home'));
   let menu = controls(p)[0];
   const pledge = menu.options[0].value;
   p = await click(menu.custom_id, [pledge]);
+  assert.ok(controls(p).some((control) => control.custom_id === 'admin:dashboard:home'));
   await click(key(p, ':approve:'));
   assert.equal((await api(url + '/prizes'))[0].description, 'Guild trophy');
   const prizeCard = (await board(api, guildId)).embeds[0].toJSON();
@@ -191,6 +193,10 @@ let server;
   assert.equal((await due()).event.id, next.id);
   await write('/tournaments/' + next.id, 'PATCH', { status: 'cancelled' });
   assert.equal(await due(), null);
+  const removable = await write('/tournaments', 'POST', { name: 'Temporary Cup' });
+  assert.equal((await api('/tournaments/current')).id, removable.id);
+  await api('/tournaments/' + removable.id, { method: 'DELETE' });
+  assert.equal(await api('/tournaments/current'), null);
   console.log(
     'PASS: countdown cadence, replacement, rotation inputs, consent, rosters, prize review and revision, announcements and archived winners.',
   );

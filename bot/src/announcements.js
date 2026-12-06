@@ -17,6 +17,7 @@ const {
 } = require('discord.js');
 const { base, plain } = require('./community-posts');
 const { pagedMenu } = require('./paged-menu');
+const { staffReply } = require('./admin-navigation');
 const row = (...controls) => new ActionRowBuilder().addComponents(...controls);
 const button = (id, label, style = ButtonStyle.Secondary) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
@@ -39,7 +40,7 @@ function createAnnouncements(api) {
       const nav = row(button('admin:dashboard:home', 'Admin panel'));
       if (page) nav.addComponents(button('admin:history:' + (page - 1), 'Newer'));
       if (more) nav.addComponents(button('admin:history:' + (page + 1), 'Older'));
-      return i.editReply({
+      return staffReply(i, 'editReply', {
         content: entry
           ? `Sent by <@${entry.sender_id}> · <t:${Math.floor(Date.parse(entry.created_at) / 1000)}:f>\n${entry.audience.label}\n${counts(entry.results)}`
           : 'No announcements sent yet.',
@@ -63,7 +64,7 @@ function createAnnouncements(api) {
             ['team', 'Message a team'],
           ].map(([value, label]) => ({ value, label })),
         );
-      return i.reply({
+      return staffReply(i, 'reply', {
         ...privateReply,
         content: 'Who should receive this announcement?',
         components: [row(menu), row(button('admin:broadcast:cancel:' + key, 'Cancel'))],
@@ -71,13 +72,13 @@ function createAnnouncements(api) {
     }
     const d = drafts.get(id);
     if (!d || d.guild !== i.guildId || d.user !== i.user.id)
-      return i.reply({
+      return staffReply(i, 'reply', {
         ...privateReply,
         content: 'This draft has closed. Start a new announcement from the admin panel.',
       });
     const key = (step) => 'admin:broadcast:' + step + ':' + id;
     const cancel = row(button(key('cancel'), 'Cancel'));
-    const choose = (content, control) => i.update({ content, components: [row(control), cancel] });
+    const choose = (content, control) => staffReply(i, 'update', { content, components: [row(control), cancel] });
     const channel = () =>
       choose(
         'Choose the destination channel.',
@@ -111,7 +112,7 @@ function createAnnouncements(api) {
       );
     if (action === 'cancel') {
       drafts.delete(id);
-      return i.update({
+      return staffReply(i, 'update', {
         content: 'Draft cancelled.',
         components: [row(button('admin:dashboard:home', 'Admin panel'))],
         embeds: [],
@@ -132,7 +133,7 @@ function createAnnouncements(api) {
           new UserSelectMenuBuilder().setCustomId(key('users')).setMinValues(1).setMaxValues(25),
         );
       const teams = await api('/teams');
-      return i.update({
+      return staffReply(i, 'update', {
         content: teams.length ? 'Choose a team.' : 'No teams yet.',
         components: teams.length
           ? [
@@ -169,7 +170,7 @@ function createAnnouncements(api) {
       const suffix = ' (#' + d.team.id + ')';
       const matches = roles.filter((r) => r.name.startsWith('Team · ') && r.name.endsWith(suffix));
       if (matches.size !== 1)
-        return i.reply({
+        return staffReply(i, 'reply', {
           ...privateReply,
           content: 'Could not identify one team role. Choose a role directly or DM the roster.',
         });
@@ -177,7 +178,7 @@ function createAnnouncements(api) {
       return channel();
     }
     if (action === 'role') {
-      if (i.values[0] === i.guildId) return i.reply({ ...privateReply, content: 'Choose a specific role.' });
+      if (i.values[0] === i.guildId) return staffReply(i, 'reply', { ...privateReply, content: 'Choose a specific role.' });
       d.role = i.values[0];
       return channel();
     }
@@ -192,7 +193,7 @@ function createAnnouncements(api) {
     if (action === 'preview') {
       const title = i.fields.getTextInputValue('title').trim(),
         message = i.fields.getTextInputValue('message').trim();
-      if (!title || !message) return i.reply({ ...privateReply, content: 'Enter a title and message.' });
+      if (!title || !message) return staffReply(i, 'reply', { ...privateReply, content: 'Enter a title and message.' });
       const direct = d.mode === 'users';
       const skipped = direct && d.team ? d.team.members.filter((m) => !m.discordId) : [];
       const label =
@@ -217,7 +218,7 @@ function createAnnouncements(api) {
       });
       setTimeout(() => drafts.delete(previewId), 15 * 60_000).unref();
       drafts.delete(id);
-      return i.reply({
+      return staffReply(i, 'reply', {
         ...privateReply,
         content: 'Review audience · ' + label,
         embeds: [new EmbedBuilder().setTitle(title).setDescription(message)],
@@ -236,14 +237,14 @@ function createAnnouncements(api) {
       const prizes = event ? await api(base(i.guildId) + '/' + event.id + '/prizes') : [];
       const awards = [...new Map(prizes.map((p) => [p.award, p.name])).entries()];
       if (!awards.length)
-        return i.reply({ ...privateReply, content: 'No approved prizes for the current event.' });
+        return staffReply(i, 'reply', { ...privateReply, content: 'No approved prizes for the current event.' });
       const menu = pagedMenu(
         i.user.id,
         key('attach'),
         'Choose an award',
         awards.map(([value, label]) => ({ value: event.id + '-' + value, label: label.slice(0, 100) })),
       );
-      return i.reply({
+      return staffReply(i, 'reply', {
         ...privateReply,
         content: 'Choose an award to include. You can add another from the updated preview.',
         components: menu,
@@ -253,7 +254,7 @@ function createAnnouncements(api) {
       const [event, award] = i.values[0].split('-');
       const prizes = (await api(base(i.guildId) + '/' + event + '/prizes')).filter((p) => p.award === award);
       if (!prizes.length)
-        return i.reply({ ...privateReply, content: 'That award no longer has approved prizes.' });
+        return staffReply(i, 'reply', { ...privateReply, content: 'That award no longer has approved prizes.' });
       const message =
         d.message +
         '\n\n**' +
@@ -261,7 +262,7 @@ function createAnnouncements(api) {
         '**\n' +
         prizes.map((p) => plain(p.description)).join(' · ');
       if (message.length > 3500)
-        return i.reply({
+        return staffReply(i, 'reply', {
           ...privateReply,
           content: 'This award would exceed the message length. Use a shorter announcement.',
         });
@@ -269,7 +270,7 @@ function createAnnouncements(api) {
       drafts.set(next, { ...d, message });
       setTimeout(() => drafts.delete(next), 15 * 60_000).unref();
       drafts.delete(id);
-      return i.update({
+      return staffReply(i, 'update', {
         content: 'Review audience · ' + d.audience.label,
         embeds: [new EmbedBuilder().setTitle(d.title).setDescription(message)],
         components: [
@@ -297,7 +298,7 @@ function createAnnouncements(api) {
         }),
       });
       if (!claimed)
-        return i.followUp({
+        return staffReply(i, 'followUp', {
           ...privateReply,
           content: 'Already submitted. Check announcement history for results.',
         });
@@ -343,7 +344,7 @@ function createAnnouncements(api) {
         }
         results[t.id] = outcome;
       }
-      return i.editReply({
+      return staffReply(i, 'editReply', {
         content: counts(results),
         embeds: [],
         components: [row(button('admin:dashboard:history', 'Announcement history'))],

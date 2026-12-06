@@ -23,8 +23,10 @@ function createActivityLog(api) {
       const labels = { prize: recordId ? 'Review pledge' : 'Manage prizes', solo: 'Browse players', team: 'View team', registration: 'Review entry' };
       const button = actions[kind]
         ? [new ActionRowBuilder().addComponents(new ButtonBuilder()
-          .setCustomId(actions[kind]).setLabel(labels[kind]).setStyle(ButtonStyle.Primary))]
-        : [];
+          .setCustomId(actions[kind]).setLabel(labels[kind]).setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('admin:dashboard:home').setLabel('Back to dashboard').setStyle(ButtonStyle.Secondary))]
+        : [new ActionRowBuilder().addComponents(new ButtonBuilder()
+          .setCustomId('admin:dashboard:home').setLabel('Back to dashboard').setStyle(ButtonStyle.Secondary))];
       await channel.send({ embeds: [embed], components: button, allowedMentions: { parse: [] } });
     } catch (error) {
       console.error('Could not post staff activity:', error);

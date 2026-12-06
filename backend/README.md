@@ -18,6 +18,7 @@ psql -d pronoobs -f migrations/004_discord_team_flows.sql
 psql -d pronoobs -f migrations/005_announcements.sql
 psql -d pronoobs -f migrations/006_tournament_community.sql
 psql -d pronoobs -f migrations/007_staff_activity_channel.sql
+psql -d pronoobs -f migrations/008_single_active_tournament.sql
 pnpm install
 ```
 
@@ -29,7 +30,7 @@ Copy `.env.example` to `.env`. Set `DATABASE_URL`, create a long random `ADMIN_A
 
 Public read routes:
 
-- `GET /api/tournaments` and `GET /api/tournaments/:id`
+- `GET /api/tournaments`, `GET /api/tournaments/current`, and `GET /api/tournaments/:id`
 - `GET /api/teams` and `GET /api/teams/:id` (include team name, captain's Discord name, agreement acceptance, and five roster members with MMR)
 - `GET /api/tournaments/:id/registrations`
 
@@ -37,6 +38,7 @@ All write routes require `X-API-Key: <ADMIN_API_KEY>`:
 
 - `POST /api/tournaments` — create a tournament. Use status `registration_open` to accept entries.
 - `PATCH /api/tournaments/:id` — update tournament details, dates, team limit, or status.
+- `DELETE /api/tournaments/:id` — permanently remove a tournament and its registrations, awards, prize pledges, solo listings, countdowns, and archive. Teams and players remain.
 - `POST /api/teams` — create a team with `name`, `captainDiscordName`, `captainAgreementAccepted: true`, and exactly five members. Each member needs a `displayName` (the Steam/Dota name) and non-negative integer `mmr`. Optional fields: `discordId`, `steamId`, `position`, and `isCaptain`. The first member is always the captain.
 - `GET /api/discord/tournaments/open` — list tournaments accepting registrations, with remaining capacity.
 - `GET /api/discord/teams/mine?discordId=...` — list teams captained by the Discord user.

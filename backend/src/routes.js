@@ -59,9 +59,21 @@ function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 }
 
+function activeTournamentConflict(error, res) {
+  if (error.code !== '23505' || error.constraint !== 'one_active_tournament') throw error;
+  return res.status(409).json({ error: 'Finish or cancel the current tournament before starting another.' });
+}
+
 router.get('/tournaments', asyncRoute(async (_req, res) => {
   const { rows } = await pool.query('SELECT * FROM tournaments ORDER BY starts_at NULLS LAST, id DESC');
   res.json(rows);
+}));
+
+router.get('/tournaments/current', asyncRoute(async (_req, res) => {
+  const { rows } = await pool.query(
+    "SELECT * FROM tournaments WHERE status IN ('upcoming', 'registration_open', 'in_progress') LIMIT 1",
+  );
+  res.json(rows[0] || null);
 }));
 
 router.get('/tournaments/:id', asyncRoute(async (req, res) => {
@@ -79,12 +91,14 @@ router.post('/tournaments', write, asyncRoute(async (req, res) => {
       !validDate(startsAt) || !validDate(registrationDeadline)) {
     return res.status(400).json({ error: 'Provide a name, description, valid status, and a positive maxTeams value.' });
   }
-  const { rows } = await pool.query(
-    `INSERT INTO tournaments (name, description, status, starts_at, registration_deadline, max_teams)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-    [name.trim(), description, status, startsAt, registrationDeadline, maxTeams],
-  );
-  res.status(201).json(rows[0]);
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO tournaments (name, description, status, starts_at, registration_deadline, max_teams)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+      [name.trim(), description, status, startsAt, registrationDeadline, maxTeams],
+    );
+    res.status(201).json(rows[0]);
+  } catch (error) { activeTournamentConflict(error, res); }
 }));
 
 router.patch('/tournaments/:id', write, asyncRoute(async (req, res) => {
@@ -108,11 +122,33 @@ router.patch('/tournaments/:id', write, asyncRoute(async (req, res) => {
   const values = updates.map(([key]) => key === 'name' ? data[key].trim() : data[key]);
   const setters = updates.map(([, column], index) => `${column} = $${index + 1}`);
   values.push(req.params.id);
-  const { rows } = await pool.query(
-    `UPDATE tournaments SET ${setters.join(', ')} WHERE id = $${values.length} RETURNING *`, values,
-  );
-  if (!rows[0]) return res.status(404).json({ error: 'Tournament not found.' });
-  res.json(rows[0]);
+  try {
+    const { rows } = await pool.query(
+      `UPDATE tournaments SET ${setters.join(', ')} WHERE id = $${values.length} RETURNING *`, values,
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Tournament not found.' });
+    res.json(rows[0]);
+  } catch (error) { activeTournamentConflict(error, res); }
+}));
+
+router.delete('/tournaments/:id', write, asyncRoute(async (req, res) => {
+  if (!integerId(req.params.id)) return res.status(400).json({ error: 'Invalid tournament id.' });
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows } = await db.query('SELECT id, name FROM tournaments WHERE id=$1 FOR UPDATE', [req.params.id]);
+    if (!rows[0]) {
+      await db.query('ROLLBACK');
+      return res.status(404).json({ error: 'Tournament not found.' });
+    }
+    await db.query('DELETE FROM prize_pledges WHERE event=$1', [req.params.id]);
+    await db.query('DELETE FROM tournaments WHERE id=$1', [req.params.id]);
+    await db.query('COMMIT');
+    res.json({ deleted: rows[0] });
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  } finally { db.release(); }
 }));
 
 const teamSelect = `SELECT t.id, t.name, t.captain_discord_name AS "captainDiscordName",
