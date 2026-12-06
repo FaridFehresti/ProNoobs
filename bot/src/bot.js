@@ -1,3 +1,6 @@
+const { startCommunityPosts } = require('./community-posts');
+const { createCommunityPanel } = require('./community-panel');
+const { pagedMenu, turnPage } = require('./paged-menu');
 const {
   ActionRowBuilder,
   ButtonBuilder,
@@ -6,6 +9,7 @@ const {
   Client,
   EmbedBuilder,
   GatewayIntentBits,
+  Partials,
   ModalBuilder,
   MessageFlags,
   PermissionFlagsBits,
@@ -37,14 +41,15 @@ const commands = [
     .setName('admin')
     .setDescription('Publish the admin or registration button panel.')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addSubcommandGroup((group) => group.setName('panel').setDescription('Publish the public registration message.')
-      .addSubcommand((subcommand) => subcommand.setName('setup').setDescription('Post a persistent registration button in a channel.')
+    .addSubcommandGroup((group) => group.setName('panel').setDescription('Publish the staff or public panel.')
+      .addSubcommand((subcommand) => subcommand.setName('setup').setDescription('Post a persistent tournament panel in a channel.')
         .addChannelOption((option) => option.setName('channel').setDescription('Text channel for the registration panel.')
           .addChannelTypes(ChannelType.GuildText).setRequired(true))
         .addStringOption((option) => option.setName('type').setDescription('Choose which panel to post.')
           .setRequired(true).addChoices(
             { name: 'Registration panel', value: 'registration' },
             { name: 'Admin dashboard', value: 'admin' },
+            { name: 'Prize channel', value: 'prizes' },
           )))),
 ];
 
@@ -157,7 +162,9 @@ async function ensureGuildRole(guild, name, reason) {
 async function assignTeamRoles(guild, teamId) {
   const team = await api(`/discord/teams/${teamId}`);
   const safeTeamName = team.name.replace(/[\r\n]/g, ' ').slice(0, 65).trim();
-  const teamRole = await ensureGuildRole(guild, `Team · ${safeTeamName} (#${team.id})`, `ProNoobs team ${team.id}`);
+  const roleName = `Team · ${safeTeamName} (#${team.id})`;
+  const existing = guild.roles.cache.find(role => role.name.startsWith('Team · ') && role.name.endsWith(` (#${team.id})`));
+  const teamRole = existing || await ensureGuildRole(guild, roleName, `ProNoobs team ${team.id}`);
   const captainRole = await ensureGuildRole(
     guild,
     process.env.DISCORD_CAPTAIN_ROLE_NAME || 'Team Captain',
@@ -183,7 +190,8 @@ function rosterStepComponents(team, tournamentId = '') {
     new ButtonBuilder().setCustomId(`team:edit:${team.id}${context}`).setLabel('Edit team').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId(`team:logo-help:${team.id}${context}`).setLabel('Change logo').setStyle(ButtonStyle.Secondary),
     ...(tournamentId ? [new ButtonBuilder().setCustomId(`register:review:${team.id}:${tournamentId}`).setLabel('Review & register').setStyle(ButtonStyle.Success)] : []),
-  )];
+  ), new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`team:player:${team.id}${context}`)
+    .setPlaceholder('Manage a roster member').addOptions(team.members.map(m => ({ label: m.displayName.slice(0,100), value: String(m.id) }))))];
 }
 
 async function showRosterStep(interaction, teamId, tournamentId = '', notice = '') {
@@ -206,15 +214,10 @@ function isAdmin(interaction) {
 function helpMessage() {
   return [
     '👋 **Welcome to ProNoobs Dota!**',
-    'Bring your squad or start with the players you have. You can add teammates from this server or enter players who have not joined yet.',
-    '`/register` — choose an open tournament and register your team.',
-    'Click **Start registration** in the register channel to begin without a slash command.',
-    '`/team` — manage your team, update its name, add teammates, or find logo controls.',
-    '`/team-logo` — upload or replace your team logo (PNG, JPEG, or WebP up to 5 MB).',
-    '`/help` — show this command list.',
-    '',
-    '**Server admins** (Manage Server or Administrator): run `/admin panel setup` in a staff channel and choose **Admin dashboard**.',
-    'Manage tournaments, registrations, teams, and player MMR, or use **Announcements** to post to a channel, notify a role, or DM selected members. No record IDs are needed.',
+    '**Register for a tournament** — choose an open event, review your roster, then confirm.',
+    '**Manage my team** — create a team, edit players, or upload a logo even when registration is closed.',
+    '**Browse teams** — view rosters and recruiting status.',
+    'Staff can publish the public and staff panels with `/admin panel setup`.',
   ].join('\n');
 }
 
@@ -232,10 +235,7 @@ async function beginRegistration(interaction) {
     });
     return;
   }
-  const select = new StringSelectMenuBuilder()
-    .setCustomId('register:tournament')
-    .setPlaceholder('Choose an open tournament')
-    .addOptions(tournaments.slice(0, 25).map((tournament) => ({
+  const select = pagedMenu(interaction.user.id, 'register:tournament', 'Choose an open tournament', tournaments.map((tournament) => ({
       label: tournament.name.slice(0, 100),
       description: tournament.spotsRemaining === null
         ? 'Registration is open'
@@ -248,11 +248,12 @@ async function beginRegistration(interaction) {
       .setTitle('👋 Welcome to ProNoobs Dota')
       .setDescription('Choose an open tournament to get started. You can bring a full squad, add players from this server, or enter teammates who have not joined yet. We’ll show you the full roster before you confirm.')
       .addFields({ name: '🏆 Open tournaments', value: `${tournaments.length} available` })],
-    components: [new ActionRowBuilder().addComponents(select)],
+    components: select,
   });
 }
 
-const adminPanel = createAdminPanel({ api, isAdmin, teamEmbed });
+const communityPanel = createCommunityPanel(api);
+const adminPanel = createAdminPanel({ api, teamEmbed });
 
 async function runAdminCommand(interaction) {
   if (!isAdmin(interaction)) {
@@ -282,7 +283,7 @@ function agreementPrompt() {
       .setColor(0xf0ad4e)
       .setTitle('Captain agreement')
       .setDescription('By continuing, you take responsibility for your team, agree to follow tournament rules and fair-play MMR limits, treat players respectfully, and communicate with organizers.')
-      .setFooter({ text: 'Your team will not be submitted until you review it and confirm registration.' })],
+      .setFooter({ text: 'Accepting saves your team. Tournament registration is a separate step.' })],
     components: [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('register:accept-agreement').setLabel('Accept and continue').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId('register:cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary),
@@ -378,9 +379,10 @@ async function registerTournamentCommands(client) {
   console.log(`Logged in as ${client.user.tag}.`);
 }
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages], partials: [Partials.Channel] });
 
 client.once('ready', (readyClient) => {
+  startCommunityPosts(readyClient, api);
   registerTournamentCommands(readyClient).catch((error) => {
     console.error('Could not register Discord slash commands:', error.message);
     process.exitCode = 1;
@@ -399,13 +401,17 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
-    if ((interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) &&
+    if (interaction.isButton() && interaction.customId.startsWith('list:')) return await turnPage(interaction, isAdmin);
+
+    if (interaction.customId?.startsWith('club:')) return await communityPanel(interaction);
+
+    if ((interaction.isMessageComponent() || interaction.isModalSubmit()) &&
         interaction.customId.startsWith('admin:')) {
       if (!isAdmin(interaction)) {
         await interaction.reply({ content: 'This admin panel is limited to server admins.', flags: MessageFlags.Ephemeral });
         return;
       }
-      const handled = await adminPanel.handle(interaction);
+      const handled = interaction.customId.startsWith('admin:club:') ? await communityPanel(interaction) : await adminPanel.handle(interaction);
       if (handled === false) await interaction.reply({ content: 'That panel action is no longer available. Reopen the admin dashboard.', flags: MessageFlags.Ephemeral });
       return;
     }
@@ -427,17 +433,14 @@ client.on('interactionCreate', async (interaction) => {
         await interaction.editReply({ content: 'No teams are listed yet. Be the first to register!', components: [] });
         return;
       }
-      const menu = new StringSelectMenuBuilder()
-        .setCustomId('register:panel:team-select')
-        .setPlaceholder('Choose a team to view its roster')
-        .addOptions(teams.slice(0, 25).map((team) => ({
+      const menu = pagedMenu(interaction.user.id, 'register:panel:team-select', 'Choose a team to view its roster', teams.map((team) => ({
           label: String(team.name).slice(0, 100),
           description: `${team.memberCount}/5 players · ${team.recruiting ? 'Recruiting' : 'Full roster'}`.slice(0, 100),
           value: String(team.id),
         })));
       await interaction.editReply({
-        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('🛡️ Meet the teams').setDescription(`Browse the latest ${Math.min(teams.length, 25)} registered teams and their rosters.`)],
-        components: [new ActionRowBuilder().addComponents(menu)],
+        embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('🛡️ Meet the teams').setDescription(`Browse ${teams.length} teams and their rosters.`)],
+        components: menu,
       });
       return;
     }
@@ -454,17 +457,14 @@ client.on('interactionCreate', async (interaction) => {
         });
         return;
       }
-      const menu = new StringSelectMenuBuilder()
-        .setCustomId('register:panel:tournament-select')
-        .setPlaceholder('Choose a tournament to register for')
-        .addOptions(tournaments.slice(0, 25).map((tournament) => ({
+      const menu = pagedMenu(interaction.user.id, 'register:panel:tournament-select', 'Choose a tournament to register for', tournaments.map((tournament) => ({
           label: String(tournament.name).slice(0, 100),
           description: tournament.spotsRemaining === null ? 'Registration is open' : `${tournament.spotsRemaining} places left`.slice(0, 100),
           value: String(tournament.id),
         })));
       await interaction.editReply({
         embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle('🏆 Open tournaments').setDescription('Choose an event to start your registration. You’ll review your team before submitting.')],
-        components: [new ActionRowBuilder().addComponents(menu)],
+        components: menu,
       });
       return;
     }
@@ -481,12 +481,12 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
-    if (interaction.isChatInputCommand() && interaction.commandName === 'team') {
+    if ((interaction.isChatInputCommand() && interaction.commandName === 'team') || (interaction.isButton() && interaction.customId === 'register:panel-mine')) {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
       const team = teams[0];
       if (!team) {
-        await interaction.editReply('You do not have a team yet. Use `/register` to create one.');
+        await interaction.editReply({ content: 'You do not have a team yet.', components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('team:create').setLabel('Create my team').setStyle(ButtonStyle.Primary))] });
         return;
       }
       await showRosterStep(interaction, team.id);
@@ -498,7 +498,7 @@ client.on('interactionCreate', async (interaction) => {
       const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
       const team = teams[0];
       if (!team) {
-        await interaction.editReply('You do not have a team yet. Use `/register` to create one before uploading a logo.');
+        await interaction.editReply('You do not have a team yet. Choose Manage my team on the registration panel first.');
         return;
       }
       await uploadTeamLogo(team.id, interaction.options.getAttachment('image', true));
@@ -518,12 +518,80 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
-    if (interaction.isButton() && interaction.customId.startsWith('team:logo-help:')) {
-      await interaction.reply({
-        content: '🖼️ To change your team logo, run `/team-logo` and attach a PNG, JPEG, or WebP image up to 5 MB. You can replace it any time.',
-        flags: MessageFlags.Ephemeral,
-      });
+    if (interaction.isButton() && interaction.customId === 'team:create') {
+      pendingRegistrations.set(interaction.user.id, {});
+      await interaction.showModal(registrationModal());
       return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('team:logo-help:')) {
+      const [, , teamId, tournamentId = ''] = interaction.customId.split(':');
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const mine = await api('/discord/teams/mine?discordId=' + interaction.user.id);
+      if (!mine.some(t => String(t.id) === teamId)) return await interaction.editReply('Only the captain can upload this logo.');
+      const dm = await interaction.user.createDM();
+      const prompt = await dm.send('Reply directly to this message within five minutes with one PNG, JPEG, or WebP logo (up to 5 MB).').catch(() => null);
+      if (!prompt) return await interaction.editReply('Enable direct messages from this server and choose Change logo again, or use /team-logo with an attachment.');
+      await interaction.editReply('Open your direct messages and reply to the logo request with an image.');
+      const messages = await dm.awaitMessages({ filter: m => m.author.id === interaction.user.id && m.reference?.messageId === prompt.id, max: 1, time: 300000 });
+      const file = messages.first()?.attachments.first();
+      if (!file || messages.first().attachments.size !== 1 || file.size > 5 * 1024 * 1024) return await interaction.editReply('No valid image received. Choose Change logo to try again.');
+      await uploadTeamLogo(teamId, file);
+      await showRosterStep(interaction, teamId, tournamentId, 'Logo updated.');
+      return;
+    }
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('team:player:')) {
+      const [, , teamId, event = ''] = interaction.customId.split(':');
+      const playerId = interaction.values[0];
+      const team = await api('/teams/' + teamId);
+      const member = team.members.find(m => String(m.id) === playerId);
+      if (!member) throw new Error('This player has left the team. Reopen Manage my team.');
+      await interaction.reply({ flags: MessageFlags.Ephemeral, content: member.displayName + ' · ' + member.mmr + ' MMR', components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`team:modify:${teamId}:${playerId}:${event}`).setLabel('Edit player').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId(`team:remove:${teamId}:${playerId}:${event}`).setLabel('Remove teammate').setStyle(ButtonStyle.Danger).setDisabled(member.isCaptain),
+        new ButtonBuilder().setCustomId(`team:back:${teamId}:${event}`).setLabel('Back to roster').setStyle(ButtonStyle.Secondary))] });
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('team:modify:')) {
+      const [, , teamId, playerId, event = ''] = interaction.customId.split(':');
+      const team = await api('/teams/' + teamId);
+      const member = team.members.find(m => String(m.id) === playerId);
+      if (!member) throw new Error('Reopen the roster to choose a current player.');
+      await interaction.showModal(new ModalBuilder().setCustomId(`team:save-player:${teamId}:${playerId}:${event}`).setTitle('Edit player').addComponents(
+        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('name').setLabel('Dota name').setStyle(TextInputStyle.Short).setMaxLength(120).setValue(member.displayName).setRequired(true)),
+        new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('mmr').setLabel('MMR').setStyle(TextInputStyle.Short).setValue(String(member.mmr)).setRequired(true))));
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('team:remove:')) {
+      const [, , teamId, playerId, event = ''] = interaction.customId.split(':');
+      await interaction.update({content:'Remove this teammate from the roster?', components:[new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`team:confirm-remove:${teamId}:${playerId}:${event}`).setLabel('Confirm removal').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`team:back:${teamId}:${event}`).setLabel('Keep teammate').setStyle(ButtonStyle.Secondary))]});
+      return;
+    }
+    if ((interaction.isModalSubmit() && interaction.customId.startsWith('team:save-player:')) ||
+        (interaction.isButton() && interaction.customId.startsWith('team:confirm-remove:'))) {
+      const [, , teamId, playerId, event = ''] = interaction.customId.split(':');
+      await interaction.deferUpdate();
+      const edit = interaction.isModalSubmit();
+      const body = { actorDiscordId: interaction.user.id };
+      if (edit) { body.displayName = interaction.fields.getTextInputValue('name').trim(); body.mmr = Number(interaction.fields.getTextInputValue('mmr')); }
+      const before = edit ? null : await api('/discord/teams/' + teamId);
+      const removed = before?.members.find(m => String(m.id) === playerId);
+      await api(`/discord/teams/${teamId}/members/${playerId}`, {method: edit ? 'PATCH' : 'DELETE', body: JSON.stringify(body)});
+      let notice = edit ? 'Player updated.' : 'Teammate removed.';
+      if (removed?.discordId) {
+        try {
+          const discordMember = await interaction.guild.members.fetch(removed.discordId);
+          const roles = discordMember.roles.cache.filter(role => role.name.startsWith('Team · ') && role.name.endsWith(` (#${teamId})`));
+          for (const role of roles.values()) await discordMember.roles.remove(role);
+        } catch { notice += ' Ask staff to check the former teammate’s Discord role.'; }
+      }
+      await showRosterStep(interaction, teamId, event, notice);
+      return;
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('team:back:')) {
+      const [, , teamId, event = ''] = interaction.customId.split(':');
+      await interaction.deferUpdate(); await showRosterStep(interaction, teamId, event); return;
     }
 
     if (interaction.isModalSubmit() && interaction.customId.startsWith('team:edit-submit:')) {
@@ -592,12 +660,12 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isModalSubmit() && interaction.customId === 'register:team-details') {
       const pending = pendingRegistrations.get(interaction.user.id);
       if (!pending) {
-        await interaction.reply({ content: 'This registration expired. Run `/register` again.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: 'This registration expired. Open the registration panel again.', flags: MessageFlags.Ephemeral });
         return;
       }
       const captainMmr = Number(interaction.fields.getTextInputValue('captainMmr'));
       if (!Number.isInteger(captainMmr) || captainMmr < 0) {
-        await interaction.reply({ content: 'MMR must be a non-negative whole number. Run `/register` again to retry.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: 'MMR must be a non-negative whole number. Open the registration panel again to retry.', flags: MessageFlags.Ephemeral });
         return;
       }
       pending.team = {
@@ -628,7 +696,7 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isUserSelectMenu() && interaction.customId === 'register:server-member-selected') {
       const pending = pendingRegistrations.get(interaction.user.id);
       if (!pending?.team) {
-        await interaction.reply({ content: 'This registration expired. Run `/register` again.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: 'This registration expired. Open the registration panel again.', flags: MessageFlags.Ephemeral });
         return;
       }
       if (pending.team.members.length >= 4) {
@@ -652,7 +720,7 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isModalSubmit() && interaction.customId === 'register:first-teammate') {
       const pending = pendingRegistrations.get(interaction.user.id);
       if (!pending?.team) {
-        await interaction.reply({ content: 'This registration expired. Run `/register` again.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: 'This registration expired. Open the registration panel again.', flags: MessageFlags.Ephemeral });
         return;
       }
       const mmr = Number(interaction.fields.getTextInputValue('mmr'));
@@ -680,7 +748,7 @@ client.on('interactionCreate', async (interaction) => {
       const selected = pendingLinkedMembers.get(interaction.user.id);
       if (!pending?.team || !selected) {
         pendingLinkedMembers.delete(interaction.user.id);
-        await interaction.reply({ content: 'This registration expired. Run `/register` again.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: 'This registration expired. Open the registration panel again.', flags: MessageFlags.Ephemeral });
         return;
       }
       const mmr = Number(interaction.fields.getTextInputValue('mmr'));
@@ -708,7 +776,7 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isButton() && interaction.customId === 'register:accept-agreement') {
       const pending = pendingRegistrations.get(interaction.user.id);
       if (!pending?.team) {
-        await interaction.reply({ content: 'This registration expired. Run `/register` again.', flags: MessageFlags.Ephemeral });
+        await interaction.reply({ content: 'This registration expired. Open the registration panel again.', flags: MessageFlags.Ephemeral });
         return;
       }
       await interaction.deferUpdate();
@@ -732,8 +800,8 @@ client.on('interactionCreate', async (interaction) => {
         roleNote = 'Discord roles could not be set up. Ask an admin to check Manage Roles and the bot role position.';
       }
       await interaction.editReply({
-        content: `**Team created · ${team.memberCount}/5 players**\n${roleNote}\nAdd teammates now, then review the roster before submitting.`,
-        embeds: [teamEmbed(team, await api(`/tournaments/${pending.tournamentId}`))],
+        content: `**Team created · ${team.memberCount}/5 players**\n${roleNote}\nYour team is saved. ${pending.tournamentId ? 'Review and confirm to enter the tournament.' : 'Choose Register for a tournament when an event opens.'}`,
+        embeds: [teamEmbed(team, pending.tournamentId ? await api(`/tournaments/${pending.tournamentId}`) : null)],
         components: rosterStepComponents(team, pending.tournamentId),
       });
       return;

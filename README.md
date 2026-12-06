@@ -16,6 +16,8 @@ psql -d pronoobs -f backend/migrations/001_initial_schema.sql
 psql -d pronoobs -f backend/migrations/002_team_signup_fields.sql
 psql -d pronoobs -f backend/migrations/003_team_logos.sql
 psql -d pronoobs -f backend/migrations/004_discord_team_flows.sql
+psql -d pronoobs -f backend/migrations/005_announcements.sql
+psql -d pronoobs -f backend/migrations/006_tournament_community.sql
 cd backend
 pnpm install
 ```

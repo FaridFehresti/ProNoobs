@@ -1,18 +1,16 @@
+const {base, board} = require('./community-posts');
+const { createAnnouncements } = require('./announcements');
+const { pagedMenu } = require('./paged-menu');
 const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ChannelSelectMenuBuilder,
-  ChannelType,
   EmbedBuilder,
   MessageFlags,
   ModalBuilder,
-  PermissionFlagsBits,
-  RoleSelectMenuBuilder,
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
-  UserSelectMenuBuilder,
 } = require('discord.js');
 
 const EPHEMERAL = MessageFlags.Ephemeral;
@@ -99,13 +97,15 @@ function dashboardMessage() {
     content: '👋 **Welcome to the ProNoobs Admin Hub**\nManage tournaments, registrations, teams, and players. Use **Announcements** to post to a channel, notify a role, or message selected members. Your controls and previews are private; the final message goes only to the audience you choose.',
     components: [
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('admin:dashboard:tournaments').setLabel('Tournaments').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('admin:dashboard:registrations').setLabel('Registrations').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('admin:dashboard:tournaments').setLabel('Manage tournaments').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('admin:dashboard:registrations').setLabel('Review registrations').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('admin:dashboard:teams').setLabel('Teams and players').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('admin:dashboard:create').setLabel('Create tournament').setStyle(ButtonStyle.Success),
       ),
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('admin:dashboard:broadcast').setLabel('Announcements').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('admin:dashboard:broadcast').setLabel('Send announcement').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('admin:club:review').setLabel('Manage prizes').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('admin:dashboard:history').setLabel('Announcement history').setStyle(ButtonStyle.Secondary),
       ),
     ],
     allowedMentions: { parse: [] },
@@ -166,73 +166,12 @@ function positiveLimit(value) {
   return limit;
 }
 
-function selectMenu(customId, placeholder, items) {
-  return new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder(placeholder).addOptions(items.slice(0, 25));
-}
-
 function tournamentOptions(tournaments) {
   return tournaments.map((tournament) => ({
     label: clean(tournament.name, 100) || `Tournament ${tournament.id}`,
     description: `#${tournament.id} · ${tournament.status}`.slice(0, 100),
     value: String(tournament.id),
   }));
-}
-
-function broadcastTypePicker() {
-  const select = new StringSelectMenuBuilder()
-    .setCustomId('admin:broadcast:type')
-    .setPlaceholder('Choose who should receive the update')
-    .addOptions(
-      { label: 'Post in a channel', description: 'Publish an announcement to a channel', value: 'channel' },
-      { label: 'Notify a role in a channel', description: 'Post an announcement and mention one role', value: 'role' },
-      { label: 'Direct message members', description: 'Send a private message to selected members', value: 'users' },
-    );
-  return new ActionRowBuilder().addComponents(select);
-}
-
-function channelTargetPicker() {
-  return new ActionRowBuilder().addComponents(new ChannelSelectMenuBuilder()
-    .setCustomId('admin:broadcast:channel')
-    .setPlaceholder('Choose an announcement channel')
-    .setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
-    .setMinValues(1)
-    .setMaxValues(1));
-}
-
-function roleTargetPicker() {
-  return new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder()
-    .setCustomId('admin:broadcast:role')
-    .setPlaceholder('Choose a role to notify')
-    .setMinValues(1)
-    .setMaxValues(1));
-}
-
-function userTargetPicker() {
-  return new ActionRowBuilder().addComponents(new UserSelectMenuBuilder()
-    .setCustomId('admin:broadcast:users')
-    .setPlaceholder('Choose members to message (up to 25)')
-    .setMinValues(1)
-    .setMaxValues(25));
-}
-
-function composeBroadcastModal(userId) {
-  return new ModalBuilder()
-    .setCustomId(`admin:broadcast:compose:${userId}`)
-    .setTitle('Write announcement')
-    .addComponents(
-      new ActionRowBuilder().addComponents(new TextInputBuilder()
-        .setCustomId('title').setLabel('Title').setStyle(TextInputStyle.Short).setMaxLength(200).setRequired(true)),
-      new ActionRowBuilder().addComponents(new TextInputBuilder()
-        .setCustomId('message').setLabel('Message').setStyle(TextInputStyle.Paragraph).setMaxLength(3500).setRequired(true)),
-    );
-}
-
-function announcementEmbed(draft) {
-  return new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(`📣 ${clean(draft.title, 200)}`)
-    .setDescription(draft.message)
-    .setFooter({ text: 'ProNoobs · Tournament updates' });
 }
 
 function registrationPanelMessage() {
@@ -245,22 +184,26 @@ function registrationPanelMessage() {
       { name: '2 · Build your roster', value: 'Search server members or enter teammates manually. You can keep recruiting after you register.', inline: false },
       { name: '3 · Review and confirm', value: 'Check your team and tournament before submitting.', inline: false },
     )
-    .setFooter({ text: 'Registration is private until you confirm.' });
+    .setFooter({ text: 'Creating a team saves its roster. Confirm registration to enter the event.' });
   return {
     content: '',
     embeds: [embed],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('register:panel-start').setLabel('Start registration').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('register:panel-start').setLabel('Register for a tournament').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('register:panel-mine').setLabel('Manage my team').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('register:panel-teams').setLabel('Browse teams').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('register:panel-tournaments').setLabel('Open tournaments').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('register:panel-help').setLabel('How it works').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('register:panel-help').setLabel('Help').setStyle(ButtonStyle.Secondary),
+    ), new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('club:find').setLabel('Find a team').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId('club:history').setLabel('Tournament history').setStyle(ButtonStyle.Secondary),
     )],
     allowedMentions: { parse: [] },
   };
 }
 
-function createAdminPanel({ api, isAdmin, teamEmbed }) {
-  const pendingBroadcasts = new Map();
+function createAdminPanel({ api, teamEmbed }) {
+  const announcements = createAnnouncements(api);
   async function publish(interaction) {
     await interaction.deferReply({ flags: EPHEMERAL });
     const channel = interaction.options.getChannel('channel', true);
@@ -268,12 +211,18 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
     if (channel.guildId !== interaction.guildId || typeof channel.send !== 'function') {
       return interaction.editReply('Choose a text channel in this server.');
     }
-    const message = type === 'admin' ? dashboardMessage() : registrationPanelMessage();
+    const message = type === 'admin' ? dashboardMessage() : type === 'prizes' ? await board(api, interaction.guildId) : registrationPanelMessage();
     const posted = await channel.send(message);
-    const label = type === 'admin' ? 'Admin dashboard' : 'Registration panel';
+    if (type === 'registration' || type === 'prizes') await api(base(interaction.guildId) + '/panels/' + type, {
+      method: 'PUT', body: JSON.stringify({channel: channel.id, message: posted.id}),
+    });
+    const label = type === 'admin' ? 'Admin dashboard' : type === 'prizes' ? 'Prize board' : 'Registration panel';
     return interaction.editReply(`${label} posted in <#${channel.id}>.`);
   }
 
+  function dashboardBack() {
+    return new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('admin:dashboard:home').setLabel('Admin panel').setStyle(ButtonStyle.Secondary));
+  }
   async function showTournamentList(interaction, update = false) {
     const tournaments = await api('/tournaments');
     if (!tournaments.length) {
@@ -293,7 +242,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
     const payload = {
       content: 'Choose a tournament to manage. Its current status is shown in the menu.',
       components: [
-        new ActionRowBuilder().addComponents(selectMenu('admin:tournament:select', 'Select a tournament', tournamentOptions(tournaments))),
+        ...pagedMenu(interaction.user.id, 'admin:tournament:select', 'Select a tournament', tournamentOptions(tournaments)),
         new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('admin:dashboard:create').setLabel('Create tournament').setStyle(ButtonStyle.Success)),
       ],
       flags: EPHEMERAL,
@@ -311,7 +260,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
     }
     const payload = {
       content: 'Choose a tournament to review its registrations.',
-      components: [new ActionRowBuilder().addComponents(selectMenu('admin:registration:tournament', 'Select a tournament', tournamentOptions(tournaments)))],
+      components: [...pagedMenu(interaction.user.id, 'admin:registration:tournament', 'Select a tournament', tournamentOptions(tournaments)), dashboardBack()],
       flags: EPHEMERAL,
     };
     if (update) return interaction.editReply(payload);
@@ -327,11 +276,11 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
     }
     const payload = {
       content: 'Choose a team to view its roster or update a player.',
-      components: [new ActionRowBuilder().addComponents(selectMenu('admin:team:select', 'Select a team', teams.map((team) => ({
+      components: [...pagedMenu(interaction.user.id, 'admin:team:select', 'Select a team', teams.map((team) => ({
         label: clean(team.name, 100) || `Team ${team.id}`,
         description: `#${team.id} · Captain: ${clean(team.captainDiscordName || 'Unknown', 55)} · ${team.memberCount}/5`.slice(0, 100),
         value: String(team.id),
-      }))))],
+      }))), dashboardBack()],
       flags: EPHEMERAL,
     };
     if (update) return interaction.editReply(payload);
@@ -339,6 +288,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
   }
 
   async function handle(interaction) {
+    if (/^admin:(broadcast:|history:|dashboard:(broadcast|history)$)/.test(interaction.customId)) return announcements(interaction);
     if (interaction.isButton()) {
       const [scope, section, action, ...parts] = interaction.customId.split(':');
       if (scope !== 'admin') return false;
@@ -348,65 +298,6 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
         if (action === 'tournaments') return showTournamentList(interaction);
         if (action === 'registrations') return showRegistrationTournamentList(interaction);
         if (action === 'teams') return showTeamList(interaction);
-        if (action === 'broadcast') {
-          pendingBroadcasts.set(interaction.user.id, { guildId: interaction.guildId });
-          return interaction.reply({
-            content: '📣 **Send a ProNoobs update**\nChoose a public channel announcement, a role mention in a channel, or a private message to selected members. You’ll review it before anything is sent.',
-            components: [broadcastTypePicker()],
-            flags: EPHEMERAL,
-          });
-        }
-      }
-      if (section === 'broadcast' && action === 'cancel') {
-        pendingBroadcasts.delete(interaction.user.id);
-        return interaction.update({ content: 'Announcement cancelled. Nothing was sent.', embeds: [], components: [] });
-      }
-      if (section === 'broadcast' && action === 'send') {
-        const draft = pendingBroadcasts.get(interaction.user.id);
-        if (!draft?.title || !draft?.message) {
-          return interaction.reply({ content: 'That announcement draft expired. Open Announcements from the admin dashboard to start again.', flags: EPHEMERAL });
-        }
-        await interaction.deferUpdate();
-        let result;
-        if (draft.mode === 'users') {
-          let sent = 0;
-          let failed = 0;
-          for (const userId of draft.userIds) {
-            try {
-              const user = await interaction.client.users.fetch(userId);
-              await user.send({ embeds: [announcementEmbed(draft)], allowedMentions: { parse: [] } });
-              sent += 1;
-            } catch {
-              failed += 1;
-            }
-          }
-          result = `✅ Direct messages sent: **${sent}**\n⚠️ Could not deliver: **${failed}** (usually because the member has DMs closed).`;
-        } else {
-          const channel = await interaction.guild.channels.fetch(draft.channelId);
-          if (!channel || typeof channel.send !== 'function') throw new Error('That channel is not available for messages.');
-          const content = draft.mode === 'role' ? `<@&${draft.roleId}>` : undefined;
-          let notifiedRoleName;
-          if (draft.mode === 'role') {
-            const role = await interaction.guild.roles.fetch(draft.roleId);
-            if (draft.roleId === interaction.guildId) throw new Error('Choose a specific role. The everyone role is not available for targeted announcements.');
-            const botMember = await interaction.guild.members.fetchMe();
-            const canMention = role?.mentionable || channel.permissionsFor(botMember)?.has(PermissionFlagsBits.MentionEveryone);
-            if (!role || !canMention) {
-              throw new Error('The bot cannot notify that role. Enable “Allow anyone to @mention this role” or grant the bot Mention Everyone in the channel.');
-            }
-            notifiedRoleName = clean(role.name, 100);
-          }
-          await channel.send({
-            content,
-            embeds: [announcementEmbed(draft)],
-            allowedMentions: draft.mode === 'role' ? { parse: [], roles: [draft.roleId] } : { parse: [] },
-          });
-          result = draft.mode === 'role'
-            ? `✅ Announcement posted in <#${draft.channelId}> and **${notifiedRoleName}** was notified.`
-            : `✅ Announcement posted in <#${draft.channelId}>.`;
-        }
-        pendingBroadcasts.delete(interaction.user.id);
-        return interaction.editReply({ content: result, embeds: [], components: [], allowedMentions: { parse: [] } });
       }
       if (section === 'tournament' && action === 'status') {
         const [id, status] = parts;
@@ -426,7 +317,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
           content: `Registration #${registration.id} · **${clean(registration.team_name || `Team ${registration.team_id}`, 100)}** is now **${registration.status}**.`,
           components: [
             new ActionRowBuilder().addComponents(new ButtonBuilder()
-              .setCustomId(`admin:registration:back:${tournamentId}`).setLabel('Back to registrations').setStyle(ButtonStyle.Secondary)),
+              .setCustomId(`admin:registration:back:${tournamentId}`).setLabel('Choose tournament').setStyle(ButtonStyle.Secondary)),
             new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('admin:dashboard:home').setLabel('Dashboard').setStyle(ButtonStyle.Secondary)),
           ],
         });
@@ -446,18 +337,6 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
     }
 
     if (interaction.isStringSelectMenu()) {
-      if (interaction.customId === 'admin:broadcast:type') {
-        const draft = pendingBroadcasts.get(interaction.user.id);
-        if (!draft) return interaction.reply({ content: 'That announcement session expired. Reopen Announcements from the admin dashboard.', flags: EPHEMERAL });
-        draft.mode = interaction.values[0];
-        if (draft.mode === 'channel') {
-          return interaction.update({ content: 'Choose the channel where this announcement should appear.', components: [channelTargetPicker()] });
-        }
-        if (draft.mode === 'role') {
-          return interaction.update({ content: 'Choose the role you want to notify. You’ll select the channel next.', components: [roleTargetPicker()] });
-        }
-        return interaction.update({ content: 'Choose up to 25 server members to message privately.', components: [userTargetPicker()] });
-      }
       if (interaction.customId === 'admin:tournament:select') {
         await interaction.deferUpdate();
         const tournament = await api(`/tournaments/${interaction.values[0]}`);
@@ -471,11 +350,11 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
         return interaction.editReply({
           content: 'Choose a team to review its registration.',
           components: [
-            new ActionRowBuilder().addComponents(selectMenu(`admin:registration:entry:${tournamentId}`, 'Select a registration', registrations.map((registration) => ({
+            ...pagedMenu(interaction.user.id, `admin:registration:entry:${tournamentId}`, 'Select a registration', registrations.map((registration) => ({
               label: clean(registration.team_name, 100) || `Team ${registration.team_id}`,
               description: `Registration #${registration.id} · ${registration.status}`.slice(0, 100),
               value: String(registration.id),
-            })))),
+            }))),
             new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('admin:dashboard:registrations').setLabel('Back to tournaments').setStyle(ButtonStyle.Secondary)),
           ],
         });
@@ -490,7 +369,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
           content: `**${clean(registration.team_name, 100)}** · Registration #${registration.id} · Current status: **${registration.status}**`,
           components: [
             registrationButtons(registration.id, tournamentId, registration.status),
-            new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`admin:registration:back:${tournamentId}`).setLabel('Back to registrations').setStyle(ButtonStyle.Secondary)),
+            new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`admin:registration:back:${tournamentId}`).setLabel('Choose tournament').setStyle(ButtonStyle.Secondary)),
           ],
         });
       }
@@ -501,53 +380,7 @@ function createAdminPanel({ api, isAdmin, teamEmbed }) {
       }
     }
 
-    if (interaction.isRoleSelectMenu() && interaction.customId === 'admin:broadcast:role') {
-      const draft = pendingBroadcasts.get(interaction.user.id);
-      if (!draft) return interaction.reply({ content: 'That announcement session expired. Reopen Announcements from the admin dashboard.', flags: EPHEMERAL });
-      if (interaction.values[0] === interaction.guildId) {
-        return interaction.reply({ content: 'Choose a specific role. The everyone role is not available for targeted announcements.', flags: EPHEMERAL });
-      }
-      draft.roleId = interaction.values[0];
-      return interaction.update({ content: 'Choose where to post the role announcement.', components: [channelTargetPicker()] });
-    }
-
-    if (interaction.isChannelSelectMenu() && interaction.customId === 'admin:broadcast:channel') {
-      const draft = pendingBroadcasts.get(interaction.user.id);
-      if (!draft) return interaction.reply({ content: 'That announcement session expired. Reopen Announcements from the admin dashboard.', flags: EPHEMERAL });
-      draft.channelId = interaction.values[0];
-      return interaction.showModal(composeBroadcastModal(interaction.user.id));
-    }
-
-    if (interaction.isUserSelectMenu() && interaction.customId === 'admin:broadcast:users') {
-      const draft = pendingBroadcasts.get(interaction.user.id);
-      if (!draft) return interaction.reply({ content: 'That announcement session expired. Reopen Announcements from the admin dashboard.', flags: EPHEMERAL });
-      draft.userIds = interaction.values.slice(0, 25);
-      return interaction.showModal(composeBroadcastModal(interaction.user.id));
-    }
-
     if (interaction.isModalSubmit()) {
-      if (interaction.customId === `admin:broadcast:compose:${interaction.user.id}`) {
-        const draft = pendingBroadcasts.get(interaction.user.id);
-        if (!draft) return interaction.reply({ content: 'That announcement session expired. Reopen Announcements from the admin dashboard.', flags: EPHEMERAL });
-        draft.title = interaction.fields.getTextInputValue('title').trim();
-        draft.message = interaction.fields.getTextInputValue('message').trim();
-        if (!draft.title || !draft.message) throw new Error('Add both a title and message before previewing.');
-        const target = draft.mode === 'users'
-          ? `${draft.userIds.length} selected member(s)`
-          : draft.mode === 'role'
-            ? `<@&${draft.roleId}> in <#${draft.channelId}>`
-            : `<#${draft.channelId}>`;
-        return interaction.reply({
-          content: `**Preview · ${draft.mode === 'users' ? 'Direct message' : 'Channel announcement'}**\n**To:** ${target}\nCheck the message below before sending.`,
-          embeds: [announcementEmbed(draft)],
-          components: [new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('admin:broadcast:send').setLabel('Send now').setStyle(ButtonStyle.Success),
-            new ButtonBuilder().setCustomId('admin:broadcast:cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary),
-          )],
-          flags: EPHEMERAL,
-          allowedMentions: { parse: [] },
-        });
-      }
       if (interaction.customId === 'admin:tournament:create:submit') {
         const name = interaction.fields.getTextInputValue('name').trim();
         const startsAt = datePayload(interaction.fields.getTextInputValue('startsAt'), 'Start time');

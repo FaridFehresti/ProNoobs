@@ -9,6 +9,8 @@ const { deleteStagedLogo, deleteTeamLogo, getLogoExtension, logoUrl, saveTeamLog
 
 const router = express.Router();
 const write = requireAdminKey;
+router.use('/discord/community', require('./community'));
+router.use('/discord/guilds/:guild/announcements', require('./announcements'));
 const stagingDirectory = path.join(uploadRoot, '.staging');
 const logoUpload = multer({
   storage: multer.diskStorage({
@@ -584,12 +586,24 @@ router.patch('/registrations/:id', write, asyncRoute(async (req, res) => {
   if (!integerId(req.params.id) || !['pending', 'approved', 'rejected', 'withdrawn'].includes(req.body.status)) {
     return res.status(400).json({ error: 'Provide a valid registration id and status.' });
   }
-  const { rows } = await pool.query(
-    'UPDATE tournament_registrations SET status = $1 WHERE id = $2 RETURNING *',
-    [req.body.status, req.params.id],
-  );
-  if (!rows[0]) return res.status(404).json({ error: 'Registration not found.' });
-  res.json(rows[0]);
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows: tournaments } = await db.query(
+      'SELECT t.* FROM tournaments t JOIN tournament_registrations r ON r.tournament_id=t.id WHERE r.id=$1 FOR UPDATE OF t', [req.params.id]);
+    if (!tournaments.length) { await db.query('ROLLBACK'); return res.status(404).json({ error: 'Registration not found.' }); }
+    const tournament = tournaments[0];
+    const occupying = ['pending', 'approved'];
+    const { rows: [entry] } = await db.query('SELECT status FROM tournament_registrations WHERE id=$1', [req.params.id]);
+    if (tournament.max_teams !== null && occupying.includes(req.body.status) && !occupying.includes(entry.status)) {
+      const { rows: [used] } = await db.query("SELECT count(*)::int AS spots FROM tournament_registrations WHERE tournament_id=$1 AND status IN ('pending','approved')", [tournament.id]);
+      if (used.spots >= tournament.max_teams) { await db.query('ROLLBACK'); return res.status(409).json({ error: 'Tournament has reached its team limit.' }); }
+    }
+    const { rows } = await db.query('UPDATE tournament_registrations SET status=$1 WHERE id=$2 RETURNING *', [req.body.status,req.params.id]);
+    await db.query('COMMIT');
+    return res.json(rows[0]);
+  } catch (error) { await db.query('ROLLBACK'); throw error; }
+  finally { db.release(); }
 }));
 
 module.exports = router;

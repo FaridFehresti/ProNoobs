@@ -1,0 +1,185 @@
+// Run after operations.cjs on the same disposable database.
+const assert = require('node:assert/strict');
+if (!process.env.TEST_DATABASE_URL)
+  throw Error('Provide TEST_DATABASE_URL for the disposable operations fixture.');
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+process.env.ADMIN_API_KEY = 'test';
+const express = require('../../backend/node_modules/express');
+const { pool } = require('../../backend/src/db');
+const { createCommunityPanel } = require('../src/community-panel');
+const { countdown, tick, board } = require('../src/community-posts');
+const { createAnnouncements } = require('../src/announcements');
+const app = express();
+app.use(express.json());
+app.use('/api', require('../../backend/src/routes'));
+let server;
+(async () => {
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  const api = async (path, options = {}) => {
+    const r = await fetch('http://127.0.0.1:' + server.address().port + '/api' + path, {
+      ...options,
+      headers: { 'X-API-Key': 'test', 'Content-Type': 'application/json' },
+    });
+    const data = await r.json();
+    if (!r.ok) throw Error(JSON.stringify(data));
+    return data;
+  };
+  const write = (url, method, body) => api(url, { method, body: JSON.stringify(body) });
+  const root = '/discord/community/321',
+    due = () => write(root + '/countdown', 'POST', {});
+  await write('/tournaments/1', 'PATCH', { status: 'completed' });
+  const event = await write('/tournaments', 'POST', { name: 'Radiant Cup', status: 'registration_open' }),
+    url = root + '/' + event.id;
+  const setup = (channel) => write(root + '/panels/registration', 'PUT', { channel, message: '123' });
+  await setup('111');
+  assert.equal(await due(), null);
+  await write('/tournaments/' + event.id, 'PATCH', {
+    startsAt: new Date(Date.now() + 864000000).toISOString(),
+  });
+  await write('/tournaments/' + event.id + '/registrations', 'POST', { teamId: 1 });
+  const panel = createCommunityPanel(api),
+    announcements = createAnnouncements(api);
+  let actor = '781';
+  const guildId = '321';
+  async function click(id, values = [], fields = {}) {
+    let out;
+    const i = {
+      customId: id,
+      guildId,
+      user: { id: actor },
+      values,
+      fields: { getTextInputValue: (k) => fields[k] },
+      deferReply: async () => {},
+      deferUpdate: async () => {},
+    };
+    for (const method of ['reply', 'update', 'editReply', 'showModal'])
+      i[method] = async (p) => {
+        out = p;
+      };
+    await (id.startsWith('admin:broadcast') || id === 'admin:dashboard:broadcast' ? announcements : panel)(i);
+    assert.ok(out, id);
+    return out;
+  }
+  const controls = (p) => p.components.flatMap((r) => r.toJSON().components);
+  const key = (p, part) => controls(p).find((c) => c.custom_id.includes(part)).custom_id;
+  let p = await click('club:find');
+  p = await click(key(p, 'listSolo'));
+  p = await click(p.toJSON().custom_id, [], { name: 'Quiet carry', position: 'Mid' });
+  await click(key(p, 'club:save'));
+  assert.equal((await api(url + '/directory')).solos[0].feature, false);
+  actor = '782';
+  p = await click('club:listSolo:' + event.id);
+  p = await click(p.toJSON().custom_id, [], { name: 'Moon', position: 'Support' });
+  p = await click(key(p, ':toggle:'));
+  await click(key(p, 'club:save'));
+  const claims = await Promise.all([due(), due()]);
+  assert.equal(claims.filter(Boolean).length, 1);
+  const post = claims.find(Boolean);
+  assert.equal(post.players, post.recruiting[0].players);
+  assert.equal(post.soloCount, 2);
+  const msg = countdown(post);
+  assert.match(msg.content, /Moon/);
+  assert.doesNotMatch(msg.content, /Quiet carry/);
+  assert.deepEqual(msg.allowedMentions, { parse: [] });
+  const many = { ...post, featured: ['Ada', 'Bex', 'Cyd', 'Dex', 'Eve', 'Fox'], soloCount: 6 };
+  assert.match(countdown({ ...many, sequence: 0 }).content, /Ada, Bex, Cyd/);
+  assert.match(countdown({ ...many, sequence: 1 }).content, /Dex, Eve, Fox/);
+  await setup('222');
+  assert.equal(await due(), null);
+  await write(url + '/solo', 'PUT', { actor, name: 'Moon', position: 'Support', feature: false });
+  await pool.query("UPDATE countdown_posts SET claimed_at=now()-interval '71 hours' WHERE id=$1", [
+    post.post,
+  ]);
+  assert.equal(await due(), null);
+  await pool.query("UPDATE countdown_posts SET claimed_at=now()-interval '73 hours' WHERE id=$1", [
+    post.post,
+  ]);
+  const delivered = [];
+  const discord = {
+    guilds: { cache: new Set([guildId]) },
+    channels: {
+      fetch: async (id) => ({
+        id,
+        isTextBased: () => true,
+        send: async (m) => {
+          delivered.push(m);
+          return { id: '444' };
+        },
+      }),
+    },
+  };
+  await tick(discord, api);
+  await tick(discord, api);
+  assert.equal(delivered.length, 1);
+  assert.doesNotMatch(delivered[0].content, /Moon|Quiet carry/);
+  assert.match(delivered[0].content, /222\/123/);
+  p = await click('club:donate');
+  p = await click(key(p, 'category'), ['custom']);
+  p = await click(p.toJSON().custom_id, [], { category: 'Clutch save', description: 'Guild trophy' });
+  await click(key(p, 'club:save'));
+  assert.equal((await api(url + '/prizes')).length, 0);
+  assert.doesNotMatch((await board(api, guildId)).content, /Guild trophy/);
+  p = await click('admin:club:review');
+  p = await click(key(p, 'pickEvent'), [event.id]);
+  let menu = controls(p)[0];
+  const pledge = menu.options[0].value;
+  p = await click(menu.custom_id, [pledge]);
+  await click(key(p, ':approve:'));
+  assert.equal((await api(url + '/prizes'))[0].description, 'Guild trophy');
+  assert.match((await board(api, guildId)).content, /Guild trophy/);
+  p = await click('club:mine');
+  p = await click(key(p, 'detail'), [pledge]);
+  p = await click(key(p, 'editPrize'));
+  await click(p.toJSON().custom_id, [], { description: 'New trophy' });
+  assert.equal((await api(url + '/prizes'))[0].description, 'Guild trophy');
+  p = await click('admin:club:detail:' + event.id, [pledge]);
+  await click(key(p, ':approve:'));
+  p = await click('admin:dashboard:broadcast');
+  p = await click(key(p, ':mode:'), ['users']);
+  p = await click(key(p, ':users:'), ['42']);
+  p = await click(p.toJSON().custom_id, [], { title: 'Cup', message: 'Community awards' });
+  p = await click(key(p, ':prizes:'));
+  menu = controls(p)[0];
+  p = await click(menu.custom_id, [menu.options[0].value]);
+  assert.match(p.embeds[0].toJSON().description, /New trophy/);
+  assert.doesNotMatch(delivered[0].content, /trophy/);
+  await write('/discord/teams/1/members', 'POST', {
+    actorDiscordId: '11',
+    displayName: 'Moon',
+    mmr: 5,
+    discordId: actor,
+  });
+  assert.equal((await api(url + '/directory')).solos.length, 1);
+  await write('/tournaments/' + event.id, 'PATCH', { startsAt: new Date(Date.now() - 10000).toISOString() });
+  assert.equal(await due(), null);
+  assert.equal((await api(url + '/directory')).solos.length, 0);
+  await write('/tournaments/' + event.id, 'PATCH', { status: 'completed' });
+  const old = (await api(root + '/history')).find((e) => e.event === event.id).teams[0];
+  await write('/discord/teams/1', 'PATCH', { actorDiscordId: '11', name: 'Renamed stack' });
+  p = await click('admin:club:detail:' + event.id, [pledge]);
+  p = await click(key(p, 'winnerForm'));
+  await click(p.toJSON().custom_id, [], { name: 'Moon' });
+  p = await click('club:past', [event.id]);
+  assert.ok(p.content.includes(old));
+  assert.match(p.content, /Winner: Moon/);
+  assert.doesNotMatch(p.content, /Renamed stack/);
+  const next = await write('/tournaments', 'POST', {
+    name: 'Dire Cup',
+    startsAt: new Date(Date.now() + 86400000).toISOString(),
+  });
+  assert.equal((await due()).event.id, next.id);
+  await write('/tournaments/' + next.id, 'PATCH', { status: 'cancelled' });
+  assert.equal(await due(), null);
+  console.log(
+    'PASS: countdown cadence, replacement, rotation inputs, consent, rosters, prize review and revision, announcements and archived winners.',
+  );
+})()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    server?.close();
+    await pool.end();
+  });

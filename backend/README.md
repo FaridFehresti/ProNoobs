@@ -15,6 +15,8 @@ psql -d pronoobs -f migrations/001_initial_schema.sql
 psql -d pronoobs -f migrations/002_team_signup_fields.sql
 psql -d pronoobs -f migrations/003_team_logos.sql
 psql -d pronoobs -f migrations/004_discord_team_flows.sql
+psql -d pronoobs -f migrations/005_announcements.sql
+psql -d pronoobs -f migrations/006_tournament_community.sql
 pnpm install
 ```
 
@@ -107,3 +109,9 @@ Example team payload:
   ]
 }
 ```
+
+The bot uses keyed `GET` and `POST /api/discord/guilds/:guild/announcements` for staff history and send claims. Each confirmation has a unique ID. Only a successful new claim should send. Record each confirmed result with `PATCH /api/discord/guilds/:guild/announcements/:id/deliveries/:target`. An unknown delivery may have reached Discord and is never automatically resent.
+
+For the integration checks, set `TEST_DATABASE_URL` to an empty disposable PostgreSQL database. From the repository root run `node backend/test/operations.cjs` followed by `node bot/test/panels.cjs` against the same database. The second check uses the first check’s fixtures and simulates Discord without logging in. Use a fresh database for each run.
+
+Run `node bot/test/community.cjs` after the panel checks to exercise event updates, solo consent, moderated pledges, and historical outcomes. The community endpoints under `/api/discord/community` require the bot API key.
