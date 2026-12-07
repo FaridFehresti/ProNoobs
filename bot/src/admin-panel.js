@@ -208,6 +208,15 @@ function registrationPanelMessage() {
   };
 }
 
+async function publishPanel(api, guildId, channel, type) {
+  const message = type === 'admin' ? dashboardMessage() : type === 'prizes' ? await board(api, guildId) : registrationPanelMessage();
+  const posted = await channel.send(message);
+  await api(base(guildId) + '/panels/' + type, {
+    method: 'PUT', body: JSON.stringify({ channel: channel.id, message: posted.id }),
+  });
+  return posted;
+}
+
 function createAdminPanel({ api, teamEmbed, activity = async () => {} }) {
   const announcements = createAnnouncements(api);
   async function publish(interaction) {
@@ -217,11 +226,7 @@ function createAdminPanel({ api, teamEmbed, activity = async () => {} }) {
     if (channel.guildId !== interaction.guildId || typeof channel.send !== 'function') {
       return staffReply(interaction, 'editReply', 'Choose a text channel in this server.');
     }
-    const message = type === 'admin' ? dashboardMessage() : type === 'prizes' ? await board(api, interaction.guildId) : registrationPanelMessage();
-    const posted = await channel.send(message);
-    if (['registration', 'prizes', 'admin'].includes(type)) await api(base(interaction.guildId) + '/panels/' + type, {
-      method: 'PUT', body: JSON.stringify({channel: channel.id, message: posted.id}),
-    });
+    await publishPanel(api, interaction.guildId, channel, type);
     const label = type === 'admin' ? 'Admin dashboard' : type === 'prizes' ? 'Prize board' : 'Registration panel';
     return staffReply(interaction, 'editReply', `${label} posted in <#${channel.id}>.`);
   }
@@ -507,4 +512,4 @@ function createAdminPanel({ api, teamEmbed, activity = async () => {} }) {
   return { publish, handle };
 }
 
-module.exports = { createAdminPanel };
+module.exports = { createAdminPanel, publishPanel };

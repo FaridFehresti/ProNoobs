@@ -54,12 +54,15 @@ let server;
     fetch: async () => ({ send: async (message) => activityMessages.push(message) }),
   } } }, { title: 'Award winner recorded', description: 'Moon', kind: 'prize', eventId: '1' });
   assert.equal(activityMessages[1].components[0].toJSON().components[0].custom_id, 'admin:club:review');
+  const prizeMessages = [];
   async function click(id, values = [], fields = {}) {
     let out;
     const i = {
       customId: id,
       guildId,
       user: { id: actor },
+      client: { channels: { fetch: async () => ({ isTextBased: () => true,
+        send: async (message) => { prizeMessages.push(message); } }) } },
       values,
       fields: { getTextInputValue: (k) => fields[k] },
       deferReply: async () => {},
@@ -130,10 +133,12 @@ let server;
   assert.equal(delivered.length, 2);
   await tick(discord, api);
   assert.equal(delivered.length, 2);
+  await write(root + '/panels/prizes', 'PUT', { channel: '777', message: '666' });
   p = await click('club:donate');
   p = await click(key(p, 'category'), ['custom']);
   p = await click(p.toJSON().custom_id, [], { category: 'Clutch save', description: 'Guild trophy' });
   await click(key(p, 'club:save'));
+  assert.equal(prizeMessages.length, 0);
   assert.equal((await api(url + '/prizes')).length, 0);
   assert.doesNotMatch(JSON.stringify((await board(api, guildId)).embeds[0].toJSON()), /Guild trophy/);
   p = await click('admin:club:review');
@@ -142,12 +147,23 @@ let server;
   const pledge = menu.options[0].value;
   p = await click(menu.custom_id, [pledge]);
   assert.ok(controls(p).some((control) => control.custom_id === 'admin:dashboard:home'));
-  await click(key(p, ':approve:'));
+  p = await click(key(p, ':approve:'));
+  assert.match(p.content, /celebrated/);
+  assert.equal(prizeMessages.length, 1);
+  assert.equal(prizeMessages[0].embeds[0].toJSON().title, '🎁 A new bounty enters the game');
+  assert.match(prizeMessages[0].embeds[0].toJSON().description, /Guild trophy/);
+  assert.ok(controls(prizeMessages[0]).some((control) => control.custom_id === 'club:donate'));
+  assert.deepEqual(prizeMessages[0].allowedMentions, { parse: [] });
   assert.equal((await api(url + '/prizes'))[0].description, 'Guild trophy');
   const prizeCard = (await board(api, guildId)).embeds[0].toJSON();
   assert.equal(prizeCard.title, '👑 The spoils of war');
   assert.match(prizeCard.description, /1 award · 1 prize on the line/);
   assert.match(prizeCard.fields[0].value, /🎁.*Guild trophy/);
+  const second = await write(url + '/pledges', 'POST', { actor, category: 'Most kills', description: 'Courier plush' });
+  await click(`admin:club:approve:${event.id}:${second.id}:1`);
+  assert.equal(prizeMessages.length, 2);
+  assert.match(prizeMessages[1].embeds[0].toJSON().description, /Courier plush/);
+  assert.match(prizeMessages[1].embeds[0].toJSON().fields[0].value, /Guild trophy/);
   p = await click('club:prizes');
   assert.match(JSON.stringify(p.embeds[0].toJSON()), /Guild trophy/);
   p = await click('club:mine');

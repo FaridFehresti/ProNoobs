@@ -96,6 +96,36 @@ Keep the API key on a trusted server or bot. Do not put it in browser code; publ
 
 The captain agreement records acceptance of team participation and organization responsibilities, tournament rules and fair-play MMR cap, a non-toxic environment, and communication with organizers.
 
+## Web dashboard
+
+The landing page links to Discord sign-in and to the web registration flow at `/dashboard/register`. The dashboard uses the same server membership, staff permissions, and tournament records as the Discord bot.
+
+1. Apply `backend/migrations/009_web_dashboard.sql` after the earlier migrations.
+2. Set `WEB_ORIGIN` to the HTTPS website origin with no trailing slash. Set the ProNoobs `DISCORD_GUILD_ID`, and put the Discord application ID, client secret, and bot token in the backend environment. In Discord's Developer Portal, register the exact redirect URL `https://example.com/auth/callback` for that application.
+3. Set `WEB_DASHBOARD_JOBS=true` in the bot environment and restart the API and bot during rollout. The dashboard's Discord tools list queued and confirmed actions. An interrupted send is recorded as unconfirmed to avoid reposting it after a restart.
+4. Run `pnpm --dir dashboard install --frozen-lockfile` and `pnpm --dir dashboard build`. Serve the contents of `dashboard/dist` from the directory assigned to `/dashboard/` below. Keep the existing landing files and assets in the site document root.
+
+Add these locations to the site's HTTPS Nginx server. Use the actual build directory, API host, and port for your deployment.
+
+```nginx
+location = /dashboard { return 308 /dashboard/$is_args$args; }
+location ^~ /dashboard/assets/ {
+    alias /var/www/pronoobs/dashboard/dist/assets/;
+}
+location ^~ /dashboard/ {
+    root /var/www/pronoobs;
+    try_files /dashboard/dist/index.html =404;
+}
+location ~ ^/(auth|api|uploads)/ {
+    client_max_body_size 6m;
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+For frontend development, run `pnpm --dir dashboard dev` with the API on port 3000. Use `WEB_ORIGIN=http://localhost:5173` and add that origin's `/auth/callback` redirect in Discord. The Vite server proxies dashboard API requests to Express.
+
 See [`bot/README.md`](bot/README.md) for Discord application setup and Ubuntu service deployment.
 
 Logo upload example:

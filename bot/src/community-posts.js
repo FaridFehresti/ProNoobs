@@ -66,25 +66,28 @@ function countdown(post, now = Date.now()) {
   };
 }
 function prizePanel(event, prizes = [], totals = {}) {
+  const featured = totals.featured;
   const grouped = new Map();
-  for (const prize of prizes) {
+  for (const prize of prizes.filter((item) => !featured || String(item.id) !== String(featured.id))) {
     const entries = grouped.get(prize.name) || [];
     entries.push(prize);
     grouped.set(prize.name, entries);
   }
-  const awardCount = totals.awards ?? grouped.size;
+  const awardCount = totals.awards ?? new Set(prizes.map((prize) => prize.name)).size;
   const prizeCount = totals.prizes ?? prizes.length;
   const embed = new EmbedBuilder()
     .setColor(0xf5bd55)
-    .setAuthor({ name: 'PRONOOBS  •  THE BOUNTY BOARD' })
-    .setTitle('👑 The spoils of war')
-    .setDescription(event
+    .setAuthor({ name: featured ? 'PRONOOBS  •  FRESH BOUNTY' : 'PRONOOBS  •  THE BOUNTY BOARD' })
+    .setTitle(featured ? '🎁 A new bounty enters the game' : '👑 The spoils of war')
+    .setDescription(featured
+      ? `**${plain(event.name.slice(0, 180))}**\nA generous supporter just added a reward for **${plain(featured.name.slice(0, 80))}**. Who is claiming this one?\n\n> 🎁 **${plain(featured.description.slice(0, 300))}**\n\n**${prizeCount} ${prizeCount === 1 ? 'prize' : 'prizes'} on the line**${grouped.size ? '\nMore bounties on the board ↓' : '\nThe first bounty is on the board. The next one could be yours.'}`
+      : event
       ? `**${plain(event.name.slice(0, 180))}**\n${awardCount ? `**${awardCount} ${awardCount === 1 ? 'award' : 'awards'} · ${prizeCount} ${prizeCount === 1 ? 'prize' : 'prizes'} on the line**` : 'The treasury is open. The first bounty is waiting for its champion.'}\n\nFrom the first place crown to the wildest rampage, make a play worth remembering.`
       : 'The next battle is being prepared. The treasury opens when a tournament is announced.')
-    .setFooter({ text: 'Approved pledges appear here • Give a prize to write the next legend' });
+    .setFooter({ text: featured ? 'The full board is one tap away • Add your own bounty below' : 'Approved pledges appear here • Give a prize to write the next legend' });
   if (event) {
     if (!grouped.size) {
-      embed.addFields({ name: '✨ No bounties claimed yet', value: '**Start the prize pool.** Offer something for first place, the biggest save, a rampage, or a moment only your stack could pull off.' });
+      if (!featured) embed.addFields({ name: '✨ No bounties claimed yet', value: '**Start the prize pool.** Offer something for first place, the biggest save, a rampage, or a moment only your stack could pull off.' });
     } else {
       let shown = 0;
       for (const [name, entries] of grouped) {
@@ -98,7 +101,7 @@ function prizePanel(event, prizes = [], totals = {}) {
     }
   }
   return {
-    content: '',
+    content: featured ? '🎁 **A new prize has joined the bounty board!**' : '',
     embeds: [embed],
     allowedMentions: quiet,
     components: [
@@ -114,6 +117,20 @@ function prizePanel(event, prizes = [], totals = {}) {
 async function board(api, guild) {
   const event = await api(base(guild) + '/current');
   return prizePanel(event, event ? await api(base(guild) + '/' + event.id + '/prizes') : []);
+}
+async function postPrizeDonation(client, api, guild, eventId, pledgeId) {
+  const event = await api(base(guild) + '/current');
+  if (!event || String(event.id) !== String(eventId)) return null;
+  const panels = await api('/discord/community/panels');
+  const panel = panels.find((item) => item.guild === guild && item.kind === 'prizes');
+  if (!panel) return null;
+  const prizes = await api(base(guild) + '/' + event.id + '/prizes');
+  const featured = prizes.find((prize) => String(prize.id) === String(pledgeId));
+  if (!featured) return null;
+  const channel = await client.channels.fetch(panel.channel);
+  if (!channel?.isTextBased()) throw new Error('Prize channel is unavailable.');
+  await channel.send(prizePanel(event, prizes, { featured }));
+  return panel.channel;
 }
 async function sendCountdown(client, api, guild, force = false) {
   const path = base(guild) + '/countdown';
@@ -172,4 +189,4 @@ function startCommunityPosts(client, api) {
   void run();
   setInterval(run, 60_000).unref();
 }
-module.exports = { base, btn, row, plain, quiet, countdown, prizePanel, board, sendCountdown, tick, startCommunityPosts };
+module.exports = { base, btn, row, plain, quiet, countdown, prizePanel, board, postPrizeDonation, sendCountdown, tick, startCommunityPosts };

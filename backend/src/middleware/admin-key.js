@@ -1,4 +1,7 @@
+const trustedDashboard = Symbol('trustedDashboard');
+
 function requireAdminKey(req, res, next) {
+  if (req[trustedDashboard]) return next();
   const expected = process.env.ADMIN_API_KEY;
   if (!expected) {
     return res.status(503).json({ error: 'Write API is not configured.' });
@@ -12,4 +15,4 @@ function requireAdminKey(req, res, next) {
   next();
 }
 
-module.exports = { requireAdminKey };
+module.exports = { requireAdminKey, trustedDashboard };

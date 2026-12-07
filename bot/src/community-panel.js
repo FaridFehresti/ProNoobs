@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { ButtonStyle, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const { base, btn, row, plain, quiet, prizePanel } = require('./community-posts');
+const { base, btn, row, plain, quiet, prizePanel, postPrizeDonation } = require('./community-posts');
 const { pagedMenu } = require('./paged-menu');
 const { withDashboard } = require('./admin-navigation');
 const priv = { flags: MessageFlags.Ephemeral, allowedMentions: quiet };
@@ -237,6 +237,7 @@ function createCommunityPanel(api, activity = async () => {}) {
     }
     if (['revision', 'approve', 'reject', 'remove'].includes(action)) {
       if (action !== 'revision' && !staff) return say('Staff access required.');
+      if (action === 'approve') await i.deferReply({ flags: MessageFlags.Ephemeral });
       await write(scoped + '/pledges/' + arg, 'PATCH', {
         action: action === 'revision' ? 'edit' : action,
         revision: Number(rev),
@@ -245,6 +246,18 @@ function createCommunityPanel(api, activity = async () => {}) {
       });
       const verb = { revision: 'edited', approve: 'approved', reject: 'rejected', remove: 'removed' }[action];
       await activity(i, { title: `🎁 Prize ${verb}`, description: `Pledge #${arg}`, kind: 'prize', eventId, recordId: arg });
+      if (action === 'approve') {
+        const approvedReply = (content) => i.editReply(withDashboard({ content, allowedMentions: quiet }));
+        try {
+          const channel = await postPrizeDonation(i.client, api, guild, eventId, arg);
+          return approvedReply(channel
+            ? `Prize approved and celebrated in <#${channel}>. The prize board will refresh shortly.`
+            : 'Prize approved. Set up a prize channel to share future bounties.');
+        } catch (error) {
+          console.error('Could not announce approved prize:', error);
+          return approvedReply('Prize approved, but the prize channel message could not be posted. Check the bot’s access to that channel.');
+        }
+      }
       return say('Prize updated.');
     }
     if (action === 'detail') {

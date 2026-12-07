@@ -4,6 +4,8 @@ const express = require('express');
 const cors = require('cors');
 const { pool } = require('./db');
 const api = require('./routes');
+const { auth } = require('./web-auth');
+const { bot, dashboard } = require('./web-dashboard');
 const { uploadRoot } = require('./storage/team-logos');
 
 const app = express();
@@ -35,6 +37,9 @@ async function healthCheck(_req, res) {
 app.get('/health', healthCheck);
 app.get('/api/health', healthCheck);
 
+app.use('/auth', auth);
+app.use('/api/discord/web-jobs', bot);
+app.use('/api/dashboard', dashboard(api));
 app.use('/api', api);
 app.use((error, _req, res, _next) => {
   if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Request body must be valid JSON.' });

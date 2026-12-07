@@ -23,6 +23,7 @@ const {
 } = require('discord.js');
 const { createAdminPanel } = require('./admin-panel');
 const { createActivityLog } = require('./activity-log');
+const { startWebJobs } = require('./web-jobs');
 const { withDashboard } = require('./admin-navigation');
 
 const required = ['DISCORD_BOT_TOKEN', 'DISCORD_CLIENT_ID', 'ADMIN_API_KEY'];
@@ -161,7 +162,13 @@ async function ensureGuildRole(guild, name, reason) {
   return existing || guild.roles.create({ name, reason });
 }
 
-async function assignTeamRoles(guild, teamId) {
+async function removeTeamRole(guild, teamId, discordId) {
+  const member = await guild.members.fetch(discordId);
+  const roles = member.roles.cache.filter((role) => role.name.startsWith('Team · ') && role.name.endsWith(` (#${teamId})`));
+  for (const role of roles.values()) await member.roles.remove(role);
+}
+
+async function assignTeamRoles(guild, teamId, previousDiscordId) {
   const team = await api(`/discord/teams/${teamId}`);
   const safeTeamName = team.name.replace(/[\r\n]/g, ' ').slice(0, 65).trim();
   const roleName = `Team · ${safeTeamName} (#${team.id})`;
@@ -180,6 +187,9 @@ async function assignTeamRoles(guild, teamId) {
       await guildMember.roles.add(teamRole, `ProNoobs team ${team.id}`);
       if (member.isCaptain) await guildMember.roles.add(captainRole, 'ProNoobs team captain');
     }));
+  if (previousDiscordId && !members.some((member) => member.discordId === previousDiscordId)) {
+    roleResults.push(...await Promise.allSettled([removeTeamRole(guild, teamId, previousDiscordId)]));
+  }
   const failed = roleResults.filter((result) => result.status === 'rejected');
   return { assigned: roleResults.length - failed.length, failed: failed.length };
 }
@@ -380,6 +390,7 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBit
 
 client.once('ready', (readyClient) => {
   startCommunityPosts(readyClient, api);
+  startWebJobs(readyClient, api, assignTeamRoles, createActivityLog(api));
   registerTournamentCommands(readyClient).catch((error) => {
     console.error('Could not register Discord slash commands:', error.message);
     process.exitCode = 1;
@@ -582,9 +593,7 @@ client.on('interactionCreate', async (interaction) => {
       let notice = edit ? 'Player updated.' : 'Teammate removed.';
       if (removed?.discordId) {
         try {
-          const discordMember = await interaction.guild.members.fetch(removed.discordId);
-          const roles = discordMember.roles.cache.filter(role => role.name.startsWith('Team · ') && role.name.endsWith(` (#${teamId})`));
-          for (const role of roles.values()) await discordMember.roles.remove(role);
+          await removeTeamRole(interaction.guild, teamId, removed.discordId);
         } catch { notice += ' Ask staff to check the former teammate’s Discord role.'; }
       }
       await showRosterStep(interaction, teamId, event, notice);

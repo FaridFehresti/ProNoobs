@@ -19,6 +19,15 @@ const principle = (item, index, enter) => h(motion.article, { className: "princi
   h("h3", null, item.label), h("p", null, item.copy));
 
 function App() {
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    fetch("/auth/session", { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((session) => setSignedIn(Boolean(session?.user)))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   const reduceMotion = useReducedMotion();
   const scrollReveal = (index = 0) => {
     if (reduceMotion) return {};
@@ -43,7 +52,7 @@ function App() {
     h("header", { className: "topbar" },
       h("a", { className: "wordmark logo-link", href: "#top", "aria-label": "ProNoobs Dota home" }, h("img", { className: "brand-logo", src: "./assets/pro-noobs-ogre-logo.webp", alt: "ProNoobs Dota logo featuring Ogre Magi" })),
       h("nav", { "aria-label": "Main navigation" }, h("a", { href: "#about" }, "About"), h("a", { href: "#tournament" }, "Tournament")),
-      h("a", { className: "nav-cta discord-button", href: "https://discord.gg/DKMRnJsqV", target: "_blank", rel: "noreferrer" }, h(DiscordIcon), "Join our Discord ", h(Arrow, { diagonal: true }))),
+      h("a", { className: "nav-cta discord-button", href: signedIn ? "/dashboard/" : "/auth/login" }, h(DiscordIcon), signedIn ? "Open dashboard" : "Log in with Discord", h(Arrow))),
     h("main", { id: "top" },
       h("section", { className: "hero", "aria-labelledby": "hero-title" },
         h("div", { className: "hero-copy" },
@@ -60,8 +69,10 @@ function App() {
         h("div", { className: "tournament-copy" },
           h(motion.div, { className: "tournament-label", ...scrollReveal(0) }, h(Trophy, { size: 17, strokeWidth: 1.7, "aria-hidden": true }), " DOTA 2 · COMMUNITY TOURNAMENT"),
           h(motion.h2, { id: "tournament-title", ...scrollReveal(1) }, "Take your place", h("br"), h("em", null, "in the bracket.")),
-          h(motion.p, { ...scrollReveal(2) }, "Got a full five, or still recruiting? Start your team in Discord with the players you have, register, and fill the rest in later."),
-          h(motion.a, { className: "button button-tournament discord-button", href: "https://discord.gg/jRNRJW9A7", target: "_blank", rel: "noreferrer", ...scrollReveal(3) }, h(DiscordIcon), "Register your team", h(ArrowUpRight, { size: 17, strokeWidth: 1.8, "aria-hidden": true }))),
+          h(motion.p, { ...scrollReveal(2) }, "Got a full five, or still recruiting? Register with the players you have and fill the rest in later."),
+          h(motion.div, { className: "tournament-actions", ...scrollReveal(3) },
+            h("a", { className: "button button-tournament button-web", href: "/dashboard/register" }, "Register on the web", h(Arrow)),
+            h("a", { className: "button button-tournament discord-button", href: "https://discord.gg/jRNRJW9A7", target: "_blank", rel: "noreferrer" }, h(DiscordIcon), "Register in Discord", h(ArrowUpRight, { size: 17, strokeWidth: 1.8, "aria-hidden": true })))),
       h("section", { className: "closing", "aria-labelledby": "closing-title" },
         h(motion.div, { className: "closing-copy", ...scrollReveal(0) }, h("p", { className: "closing-eyebrow" }, "GG, WELL PLAYED."), h("h2", { id: "closing-title" }, "See you in the lane."), h("p", { className: "closing-caption" }, "Your next match starts with the ProNoobs community.")),
         h(motion.a, { className: "button button-primary discord-button", href: "https://discord.gg/DKMRnJsqV", target: "_blank", rel: "noreferrer", ...scrollReveal(1) }, h(DiscordIcon), "Join our Discord", h(ArrowUpRight, { size: 16, strokeWidth: 1.8, "aria-hidden": true }))),

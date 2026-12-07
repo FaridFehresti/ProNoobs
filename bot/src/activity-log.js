@@ -2,7 +2,7 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('
 const { plain } = require('./community-posts');
 
 function createActivityLog(api) {
-  return async function activity(interaction, { title, description, kind, eventId, recordId }) {
+  return async function activity(interaction, { title, description, kind, eventId, recordId }, { strict = false } = {}) {
     try {
       const panels = await api('/discord/community/panels');
       const panel = panels.find((item) => item.guild === interaction.guildId && item.kind === 'admin');
@@ -29,6 +29,7 @@ function createActivityLog(api) {
           .setCustomId('admin:dashboard:home').setLabel('Back to dashboard').setStyle(ButtonStyle.Secondary))];
       await channel.send({ embeds: [embed], components: button, allowedMentions: { parse: [] } });
     } catch (error) {
+      if (strict) throw error;
       console.error('Could not post staff activity:', error);
     }
   };
