@@ -1,7 +1,7 @@
 const express = require('express');
 const { createHash, randomUUID } = require('node:crypto');
 const { pool, withTransaction } = require('./db');
-const { discord, guild, sameOrigin, session } = require('./web-auth');
+const { accessUnavailable, discord, guild, sameOrigin, session } = require('./web-auth');
 const { requireAdminKey, trustedDashboard } = require('./middleware/admin-key');
 
 const router = express.Router();
@@ -39,21 +39,27 @@ bot.patch('/:job', async (req, res) => {
   res.sendStatus(204);
 });
 
-router.use(sameOrigin, async (req, res, next) => {
+router.use(sameOrigin, (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  try {
-    req.web = await session(req);
-  } catch {
-    return fail(res, 503, 'Discord could not verify your server access. Try again shortly.');
-  }
-  if (!req.web) return fail(res, 401, 'Log in with Discord to continue.');
-  if (!req.web.member) return fail(res, 403, 'Join the ProNoobs Discord server to continue.');
   next();
 });
-function staff(req, res, next) {
-  if (!req.web.admin) return fail(res, 403, 'This action requires tournament staff permissions.');
+async function verify(req, res, next, fresh) {
+  if (req.web) return next();
+  try {
+    req.web = await session(req, { fresh });
+  } catch (error) {
+    return accessUnavailable(error, res, next);
+  }
+  if (!req.web) return fail(res, 401, 'Log in with Discord to continue.');
+  if (!req.web.member) return res.status(403).json({ code: 'membership_required', error: 'Join the ProNoobs Discord server to continue.' });
   next();
 }
+function staff(req, res, next) {
+  if (!req.web.admin) return res.status(403).json({ code: 'staff_required', error: 'This action requires tournament staff permissions.' });
+  next();
+}
+router.use(['/staff', '/jobs'], (req, res, next) => verify(req, res, next, true), staff);
+router.use((req, res, next) => verify(req, res, next, !['GET', 'HEAD'].includes(req.method)));
 const actor = (req) => req.web.identity.id;
 const botRequest = (path) => discord(path, process.env.DISCORD_BOT_TOKEN, true);
 const memberOption = (member) => ({
@@ -277,6 +283,7 @@ function dashboard(api) {
     { body: (req) => ({ ...signedBody(req), action: 'edit' }), effect: eventEffect('prize', 'Prize pledge updated') });
 
   shared('get', '/staff/tournaments', () => '/tournaments', { staff: true });
+  shared('get', '/staff/teams', () => '/teams', { staff: true });
   shared('post', '/staff/tournaments', () => '/tournaments', { staff: true });
   for (const method of ['patch', 'delete']) shared(method, '/staff/tournaments/:event', (p) => '/tournaments/' + p.event, { staff: true });
   shared('get', '/staff/tournaments/:event/registrations', (p) => '/tournaments/' + p.event + '/registrations', { staff: true });

@@ -32,6 +32,8 @@ app.use((error, _req, res, _next) => {
 const localFetch = global.fetch;
 let permissions = '32';
 let joined = false;
+let guildRequests = 0;
+let guildStatus = null;
 global.fetch = async (url, options) => {
   if (!String(url).startsWith('https://discord.com/api/v10/')) return localFetch(url, options);
   const path = new URL(url).pathname.replace('/api/v10', '');
@@ -40,7 +42,16 @@ global.fetch = async (url, options) => {
     return Response.json({ access_token: options.body.get('code'), expires_in: 3600 });
   }
   if (path === '/users/@me') return Response.json({ id: options.headers.Authorization.endsWith('first') ? user : other, username: 'test-registrant' });
-  if (path === '/users/@me/guilds') return Response.json(joined ? [{ id: guild, permissions }] : []);
+  if (path === '/users/@me/guilds') {
+    guildRequests++;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    if (guildStatus === 429) {
+      guildStatus = null;
+      return Response.json({ retry_after: 0.1 }, { status: 429, headers: { 'Retry-After': '0.1' } });
+    }
+    if (guildStatus) return new Response(null, { status: guildStatus });
+    return Response.json(joined ? [{ id: guild, permissions }] : []);
+  }
   if (path.endsWith('/channels')) return Response.json([{ id: channel, name: 'announcements', type: 0 }]);
   return new Response(null, { status: 404 });
 };
@@ -71,11 +82,30 @@ async function main() {
   assert.equal((await send('/auth/session')).member, false);
   await web('/teams', { status: 403 });
   joined = true;
-  assert.equal((await send('/auth/session')).admin, true);
+  assert.equal((await send('/auth/session?refresh=1')).admin, true);
+  const before = guildRequests;
+  await Promise.all([web('/teams'), web('/teams/mine'), web('/current')]);
+  assert.equal(guildRequests, before, 'Member reads share a recent access check');
+  guildStatus = 429;
+  await Promise.all([web('/staff/tournaments'), web('/staff/teams'), web('/jobs')]);
+  assert.equal(guildRequests, before + 2, 'Concurrent staff reads share one check and one retry');
+  const identity = await send('/auth/session?identity=1');
+  assert.equal(identity.user.id, user);
+  assert.equal(guildRequests, before + 2, 'Landing page reads the existing session without a Discord request');
+  assert.equal(identity.admin, undefined);
+  const existingLogin = await fetch(base + '/auth/login?next=/dashboard/register', { redirect: 'manual', headers: { cookie: first } });
+  assert.equal(existingLogin.headers.get('location'), '/dashboard/register');
   await web('/staff/tournaments', { status: 401, cookie: '', key: 'test' });
   await web('/staff/tournaments', { method: 'POST', status: 403, site: 'https://other.invalid' });
   permissions = '0';
-  await web('/staff/tournaments', { status: 403 });
+  for (const [path, method] of [
+    ['/staff/tournaments', 'GET'], ['/staff/teams', 'GET'], ['/STAFF/tournaments', 'GET'],
+    ['/jobs', 'GET'], ['/staff/players/1', 'PATCH'], ['/staff/announcements/send', 'POST'],
+    ['/staff/tournaments/1/registrations', 'GET'], ['/staff/events/1/pledges', 'GET'],
+  ]) {
+    const denied = await web(path, { status: 403, method });
+    assert.equal(denied.code, 'staff_required');
+  }
   const team = await web('/teams', { status: 201, method: 'POST', body: {
     name: 'Web roster', captainDisplayName: 'Web captain', captainMmr: 2000, captainAgreementAccepted: true, captainDiscordId: other,
   } });
@@ -89,6 +119,7 @@ async function main() {
   const active = await web('/current');
   if (active) await web('/staff/tournaments/' + active.id, { method: 'PATCH', body: { status: 'completed' } });
   const event = await web('/staff/tournaments', { status: 201, method: 'POST', body: { name: 'Web tournament', status: 'registration_open', maxTeams: 1 } });
+  await send('/api/tournaments/' + event.id + '/registrations', { status: 401 });
   const registration = { method: 'POST', body: { tournamentId: event.id } };
   await web('/teams/' + team.id + '/register', { ...registration, status: 201 });
   await web('/teams/' + team.id + '/register', { ...registration, status: 409 });
@@ -113,6 +144,7 @@ async function main() {
   await send('/api/discord/web-jobs/' + job.id, { method: 'PATCH', key: 'test', status: 204, body: { status: 'delivered' } });
   assert.equal((await web('/jobs')).find((item) => item.id === job.id).status, 'delivered');
   await send('/auth/logout', { method: 'POST', status: 204 });
+  assert.equal((await send('/auth/session?identity=1')).user, null);
   await web('/teams/mine', { status: 401 });
   console.log('PASS: web OAuth, membership, staff revocation, captain ownership, registration, pledges, and Discord jobs');
 }

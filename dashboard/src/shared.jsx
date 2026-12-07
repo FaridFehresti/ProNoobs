@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Group, Loader, Modal, NumberInput, Select, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Badge, Button, Card, Group, Modal, NumberInput, Select, Skeleton, Stack, Text, TextInput, Title } from '@mantine/core';
 
 export async function request(path, method = 'GET', body, signal) {
   const json = body != null && !(body instanceof FormData);
@@ -10,6 +10,9 @@ export async function request(path, method = 'GET', body, signal) {
   const result = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('session-expired'));
+    if (['staff_required', 'membership_required'].includes(result?.code)) {
+      window.dispatchEvent(new CustomEvent('dashboard-access-changed', { detail: result.code }));
+    }
     throw new Error(result?.error || (response.status === 400 ? 'Check the submitted details and try again.' : 'The request could not be completed. Try again shortly.'));
   }
   return result;
@@ -17,6 +20,7 @@ export async function request(path, method = 'GET', body, signal) {
 
 export function useData(path, revision = 0) {
   const [state, setState] = useState({ loading: Boolean(path) });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!path) { setState({}); return; }
     const controller = new AbortController();
@@ -26,8 +30,8 @@ export function useData(path, revision = 0) {
       (error) => { if (!controller.signal.aborted) setState({ path, error: error.message }); },
     );
     return () => controller.abort();
-  }, [path, revision]);
-  return state.path === path ? state : { loading: Boolean(path) };
+  }, [path, revision, attempt]);
+  return state.path === path ? { ...state, retry: () => setAttempt((value) => value + 1) } : { loading: Boolean(path) };
 }
 
 export function useAction(refresh) {
@@ -63,21 +67,29 @@ export function Feedback({ action }) {
 }
 
 export function Result({ state, children }) {
-  if (state.loading) return <Loader size="sm" aria-label="Loading" />;
-  if (state.error) return <Alert role="alert" color="red">{state.error}</Alert>;
+  if (state.loading) return <div className="loading-panel" role="status" aria-label="Loading">
+    <Skeleton height={16} width="34%" /><Skeleton height={12} width="62%" />
+  </div>;
+  if (state.error) return <Alert color="red" role="alert">
+    <Group justify="space-between"><Text size="sm">{state.error}</Text>{state.retry && <Button variant="light" size="compact-sm" onClick={state.retry}>Try again</Button>}</Group>
+  </Alert>;
   return children(state.data);
 }
 export function Empty({ children }) {
-  return <Card className="surface" p="lg"><Text c="dimmed">{children}</Text></Card>;
+  return <Card className="surface empty-panel"><Text c="dimmed">{children}</Text></Card>;
 }
-export function Section({ title, children, action }) {
-  return <Card className="surface" p="lg"><Stack gap="md">
-    <Group justify="space-between"><Title order={2} size="h4">{title}</Title>{action}</Group>{children}
-  </Stack></Card>;
+export function Section({ title, children, action, className = '' }) {
+  return <Card component="section" className={'surface ' + className}>
+    <Group className="section-heading" justify="space-between" align="center">
+      <Title order={2} size="h4">{title}</Title>{action}
+    </Group>
+    <Stack className="section-body" gap="md">{children}</Stack>
+  </Card>;
 }
 export function Status({ value }) {
-  const color = ({ approved: 'teal', registration_open: 'teal', rejected: 'red', failed: 'red', delivered: 'teal', pending: 'yellow', unconfirmed: 'yellow' })[value] || 'violet';
-  return <Badge color={color} variant="light">{String(value || '').replaceAll('_', ' ')}</Badge>;
+  const key = String(value || '').toLowerCase().replaceAll(' ', '_');
+  const color = ({ approved: 'teal', registration_open: 'teal', rejected: 'red', failed: 'red', delivered: 'teal', pending: 'yellow', unconfirmed: 'yellow' })[key] || 'violet';
+  return <Badge className="status-pill" color={color} variant="light">{String(value || '').replaceAll('_', ' ')}</Badge>;
 }
 export const options = (items) => items.map(({ id, name }) => ({ value: String(id), label: name }));
 export const stamp = (value) => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';

@@ -38,7 +38,6 @@ Public read routes:
 
 - `GET /api/tournaments`, `GET /api/tournaments/current`, and `GET /api/tournaments/:id`
 - `GET /api/teams` and `GET /api/teams/:id` (include team name, captain's Discord name, agreement acceptance, and roster with player MMR)
-- `GET /api/tournaments/:id/registrations`
 
 Write routes require the `X-API-Key` header set to `ADMIN_API_KEY`:
 
@@ -49,6 +48,7 @@ Write routes require the `X-API-Key` header set to `ADMIN_API_KEY`:
 - Discord bot routes (all require the bot's `X-API-Key`): `GET /api/discord/tournaments/open`, `GET /api/discord/teams/mine?discordId=...`, `POST /api/discord/teams`, and captain-owned `PATCH /api/discord/teams/:id`, `POST /api/discord/teams/:id/members`, `PATCH /api/discord/teams/:id/members/:playerId`, `DELETE /api/discord/teams/:id/members/:playerId`, and `POST /api/discord/teams/:id/registrations`.
 - `PUT /api/teams/:id/logo` — upload one PNG, JPEG, or WebP logo (multipart file field `logo`, maximum 5 MB). Team responses include a relative `logoUrl` when uploaded.
 - `PATCH /api/players/:id` — update a player's name, MMR, Discord ID, or Steam ID.
+- `GET /api/tournaments/:id/registrations` — list entries for staff review.
 - `POST /api/tournaments/:id/registrations` with `{ "teamId": 1 }` — register a team while the tournament is open and has capacity.
 - `PATCH /api/registrations/:id` with `{ "status": "approved" }` — update a registration (`pending`, `approved`, `rejected`, or `withdrawn`).
 

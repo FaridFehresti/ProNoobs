@@ -1,25 +1,32 @@
 import React, { useState } from 'react';
-import { Alert, Button, Checkbox, FileButton, Group, Image, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, FileButton, Group, Image, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { Confirm, Empty, Feedback, PlayerForm, Result, Section, Status, options, request, stamp, useAction, useData } from './shared';
 
 export function Home({ event, go }) {
   const registrations = useData(event ? '/my-registrations' : null);
-  return <Stack>
-    {event ? <Section title={event.name} action={<Status value={event.status} />}>
-      {event.description && <Text>{event.description}</Text>}
-      {event.starts_at && <Text c="dimmed">Starts {stamp(event.starts_at)}</Text>}
-      {event.registration_deadline && <Text c="dimmed">Registration deadline {stamp(event.registration_deadline)}</Text>}
-      <Result state={registrations}>{(entries) => {
+  return <Stack className="workspace-stack">
+    <section className="event-hero" aria-labelledby="current-event-title" style={{ '--event-art': 'url("/assets/drow-ranger-scene.webp")' }}>
+      <Stack className="event-hero-content" gap="md">
+        {event && <Group><Status value={event.status} /></Group>}
+        <Title id="current-event-title" order={2}>{event?.name || 'Get ready for the next tournament'}</Title>
+        <Text>{event?.description || (event ? 'See the tournament schedule and get your roster ready.' : 'You can manage your roster and browse previous tournaments while the next event is being scheduled.')}</Text>
+        <Group>
+          <Button onClick={() => go(event ? 'register' : 'my-team')}>{event ? 'View registration' : 'Manage my team'}</Button>
+          <Button variant="default" onClick={() => go(event ? 'teams' : 'history')}>{event ? 'Browse teams' : 'Tournament history'}</Button>
+        </Group>
+      </Stack>
+    </section>
+    {event && <SimpleGrid cols={{ base: 1, sm: 3 }} className="summary-grid">
+      <Section title="Tournament start"><Text fw={700}>{event.starts_at ? stamp(event.starts_at) : 'To be announced'}</Text></Section>
+      <Section title="Registration deadline"><Text fw={700}>{event.registration_deadline ? stamp(event.registration_deadline) : 'To be announced'}</Text></Section>
+      <Section title="Your registration"><Result state={registrations}>{(entries) => {
         const entry = entries?.find(({ tournament_id }) => String(tournament_id) === String(event.id));
-        return <Group gap="xs"><Text size="sm">Your registration</Text>
-          {entry ? <Status value={entry.status} /> : <Text size="sm" c="dimmed">No entry yet</Text>}
-        </Group>;
-      }}</Result>
-      <Group><Button onClick={() => go('register')}>View registration</Button><Button variant="default" onClick={() => go('teams')}>Browse teams</Button></Group>
-    </Section> : <Empty>No current tournament. You can still manage your team, browse the roster directory, and view past events.</Empty>}
+        return entry ? <Status value={entry.status} /> : <Text fw={700}>No entry yet</Text>;
+      }}</Result></Section>
+    </SimpleGrid>}
     <SimpleGrid cols={{ base: 1, sm: 2 }}>
-      <Section title="My team"><Text c="dimmed">Manage your roster, team name, and logo.</Text><Button variant="light" onClick={() => go('my-team')}>Manage my team</Button></Section>
-      <Section title="Tournament prizes"><Text c="dimmed">See approved rewards or pledge a prize.</Text><Button variant="light" onClick={() => go('prizes')}>View prizes</Button></Section>
+      <Section className="shortcut-panel" title="My team"><Text c="dimmed">Manage your roster, team name, and logo.</Text><Button variant="default" onClick={() => go('my-team')}>Manage my team</Button></Section>
+      <Section className="shortcut-panel" title="Tournament prizes"><Text c="dimmed">See approved rewards or pledge a prize.</Text><Button variant="default" onClick={() => go('prizes')}>View prizes</Button></Section>
     </SimpleGrid>
   </Stack>;
 }
@@ -46,9 +53,10 @@ function CreateTeam({ close, created, action }) {
   </Modal>;
 }
 
-export function Roster({ team }) {
-  return <Stack gap="xs">{team.members?.map((player) => <Group key={player.id} justify="space-between" className="data-row">
-    <Text fw={700}>{player.displayName} {player.isCaptain && <Status value="captain" />}</Text><Text c="dimmed">{player.mmr} MMR</Text>
+export function Roster({ team, edit }) {
+  return <Stack gap={0} className="row-list">{team.members?.map((player) => <Group key={player.id} justify="space-between" className="data-row">
+    <Group gap="xs"><Text fw={700}>{player.displayName}</Text>{player.isCaptain && <Status value="captain" />}</Group>
+    <Group gap="sm"><Text c="dimmed" size="sm">{player.mmr} MMR</Text>{edit && <Button variant="subtle" size="compact-sm" aria-label={'Edit ' + player.displayName} onClick={() => edit(player)}>Edit player</Button>}</Group>
   </Group>)}</Stack>;
 }
 
@@ -71,7 +79,7 @@ function TeamEditor({ team, refresh, entry, onRegistered }) {
         return request(path + '/logo', 'PUT', body);
       }, 'Logo updated.')}>{(props) => <Button variant="default" disabled={action.busy} {...props}>Change logo</Button>}</FileButton>
     </Group>
-    <Stack gap="xs">{team.members?.map((player) => <Group key={player.id} justify="space-between" className="data-row">
+    <Stack gap={0} className="row-list">{team.members?.map((player) => <Group key={player.id} justify="space-between" className="data-row">
       <div><Text fw={700}>{player.displayName} {player.isCaptain && <Status value="captain" />}</Text><Text size="sm" c="dimmed">{player.mmr} MMR{player.discordId ? ' · Discord linked' : ''}</Text></div>
       <Group gap="xs">
         <Button variant="subtle" size="compact-sm" onClick={() => setEditor(player)}>Edit</Button>
@@ -127,7 +135,7 @@ export function MyTeam({ registration = false }) {
         <Text c="dimmed">Choose or create your team, review the roster, and confirm your entry.</Text>
         {open[0].spotsRemaining != null && <Text>{open[0].spotsRemaining} places remaining</Text>}
       </Section> : <Empty>Registration is closed. You can still get your team ready below.</Empty>}</Result>}
-    <Result state={mine}>{(teams) => <Group align="end">
+    <Result state={mine}>{(teams) => <Group className="filter-toolbar" align="end">
       {!!teams?.length && <Select label="Your team" allowDeselect={false} data={options(teams)} value={String(id)} onChange={setChosen} />}
       {!teams?.length && <Button onClick={() => setCreating(true)}>Create a team</Button>}
     </Group>}</Result>
@@ -146,18 +154,31 @@ export function Teams({ staff = false }) {
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
   const [opened, setOpened] = useState(null);
-  const teams = useData('/teams', revision);
+  const teams = useData(staff ? '/staff/teams' : '/teams', revision);
   const action = useAction(() => setRevision((n) => n + 1));
-  return <Stack>
-    <TextInput label="Search teams" placeholder="Team name" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
+  return <Stack className="workspace-stack">
     <Feedback action={action} />
     <Result state={teams}>{(items) => {
       const shown = (items || []).filter(({ name }) => name.toLowerCase().includes(search.trim().toLowerCase()));
-      return shown.length ? shown.map((team) => <Section key={team.id} title={team.name} action={<Button variant="default" size="compact-sm"
-        aria-expanded={opened === team.id} onClick={() => setOpened(opened === team.id ? null : team.id)}>{opened === team.id ? 'Hide roster' : 'View roster'}</Button>}>
-        <Text c="dimmed">{team.memberCount} of 5 players · Captain {team.captainDiscordName}</Text>
-        {opened === team.id && <><Roster team={team} />{staff && <Group>{team.members.map((player) => <Button key={player.id} variant="light" size="compact-sm" onClick={() => setEditing(player)}>Edit {player.displayName}</Button>)}</Group>}</>}
-      </Section>) : <Empty>No teams match your search.</Empty>;
+      return <Section title="Team directory" action={<Text c="dimmed" size="sm">{shown.length} {shown.length === 1 ? 'team' : 'teams'}</Text>}>
+        <div className="filter-toolbar"><TextInput label="Search teams" placeholder="Team name" value={search} onChange={(e) => setSearch(e.currentTarget.value)} /></div>
+        {shown.length ? <div className="row-list">
+          {shown.map((team) => <div key={team.id} className="team-record">
+            <Group className="data-row" justify="space-between">
+              <Group className="record-title" gap="sm" wrap="nowrap">
+                {team.logoUrl ? <Image className="team-mark" src={team.logoUrl} alt="" /> : <span className="team-mark" aria-hidden="true">{Array.from(team.name.trim())[0]}</span>}
+                <div><Text fw={800}>{team.name}</Text><Text c="dimmed" size="sm">Captain {team.captainDiscordName}</Text></div>
+              </Group>
+              <Group gap="sm">
+                <Status value={team.memberCount + '/5 players'} />
+                <Button variant="default" size="compact-sm" aria-expanded={opened === team.id}
+                  onClick={() => setOpened(opened === team.id ? null : team.id)}>{opened === team.id ? 'Hide roster' : 'View roster'}</Button>
+              </Group>
+            </Group>
+            {opened === team.id && <div className="record-detail"><Roster team={team} edit={staff ? setEditing : undefined} /></div>}
+          </div>)}
+        </div> : <Text c="dimmed">No teams match your search.</Text>}
+      </Section>;
     }}</Result>
     {editing && <PlayerForm player={editing} action={action} onClose={() => setEditing(null)} onSave={async (body) => {
       if (await action.run(() => request('/staff/players/' + editing.id, 'PATCH', body))) setEditing(null);

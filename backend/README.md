@@ -32,7 +32,6 @@ Public read routes:
 
 - `GET /api/tournaments`, `GET /api/tournaments/current`, and `GET /api/tournaments/:id`
 - `GET /api/teams` and `GET /api/teams/:id` (include team name, captain's Discord name, agreement acceptance, and five roster members with MMR)
-- `GET /api/tournaments/:id/registrations`
 
 All write routes require `X-API-Key: <ADMIN_API_KEY>`:
 
@@ -51,6 +50,7 @@ All write routes require `X-API-Key: <ADMIN_API_KEY>`:
 - `PUT /api/teams/:id/logo` — upload one PNG, JPEG, or WebP image as multipart form field `logo` (maximum 5 MB). Returns the team's `logoUrl`; uploading again replaces the previous logo.
 - `PATCH /api/players/:id` — update a player's display name, MMR, Discord ID, or Steam ID.
 - `POST /api/tournaments/:id/registrations` with `{ "teamId": 1 }` — register an existing team while registration is open and capacity remains.
+- `GET /api/tournaments/:id/registrations` — list entries for staff review.
 - `PATCH /api/registrations/:id` with `{ "status": "approved" }` — set registration status to `pending`, `approved`, `rejected`, or `withdrawn`.
 
 Keep the API key on a trusted server or bot. Do not place it in browser code. Direct website writes need user authentication or a server-side form handler first.

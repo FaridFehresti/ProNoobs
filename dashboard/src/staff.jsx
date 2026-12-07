@@ -1,6 +1,20 @@
 import React, { useState } from 'react';
 import { Button, Group, Modal, NumberInput, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { Confirm, Empty, Feedback, MemberSearch, Result, Section, Status, options, request, stamp, useAction, useData } from './shared';
+import { Teams } from './members';
+import { Prizes } from './prizes';
+
+export default function StaffWorkspace({ page, event, refreshCurrent }) {
+  switch (page) {
+    case 'staff/tournaments': return <Tournaments refreshCurrent={refreshCurrent} />;
+    case 'staff/registrations': return <Registrations event={event} />;
+    case 'staff/players': return <Teams staff />;
+    case 'staff/prizes': return <Prizes event={event} staff />;
+    case 'staff/discord': return <DiscordTools />;
+    case 'staff/announcements': return <Announcements event={event} />;
+    default: return null;
+  }
+}
 
 const statuses = [
   { value: 'upcoming', label: 'Upcoming' }, { value: 'registration_open', label: 'Registration open' },
@@ -69,19 +83,23 @@ export function Registrations({ event }) {
   const entries = useData(id ? '/staff/tournaments/' + id + '/registrations' : null, version);
   const action = useAction(() => setVersion((n) => n + 1));
   const options = ['pending', 'approved', 'rejected', 'withdrawn'];
-  return <Stack>
-    <Result state={events}>{(items) => items?.length ? <Group align="end">
+  return <Stack className="workspace-stack">
+    <Result state={events}>{(items) => items?.length ? <Group className="filter-toolbar" align="end">
       <Select label="Tournament" data={items.map((item) => ({ value: String(item.id), label: item.name }))} value={String(id)} onChange={setSelected} allowDeselect={false} />
       <Select label="Filter by status" data={['all', ...options]} value={filter} onChange={setFilter} allowDeselect={false} />
     </Group> : <Empty>No tournaments yet.</Empty>}</Result>
     <Feedback action={action} />
     {id && <Result state={entries}>{(items) => {
       const shown = (items || []).filter(({ status }) => filter === 'all' || status === filter);
-      return shown.length ? shown.map((entry) => <Section key={entry.id} title={entry.team_name} action={<Status value={entry.status} />}>
-        <Text size="sm" c="dimmed">Entered {stamp(entry.registered_at)}</Text>
-        <Select label={'Registration status for ' + entry.team_name} data={options} value={entry.status} allowDeselect={false} disabled={action.busy}
-          onChange={(status) => action.run(() => request('/staff/registrations/' + entry.id, 'PATCH', { status }))} />
-      </Section>) : <Empty>No registrations match this view.</Empty>;
+      return <Section title="Team entries" action={<Text c="dimmed" size="sm">{shown.length} {shown.length === 1 ? 'entry' : 'entries'}</Text>}>
+        {shown.length ? <div className="row-list">{shown.map((entry) => <Group key={entry.id} className="data-row" justify="space-between">
+          <div className="record-title"><Text fw={800}>{entry.team_name}</Text><Text size="sm" c="dimmed">Entered {stamp(entry.registered_at)}</Text></div>
+          <Group gap="sm"><Status value={entry.status} />
+            <Select className="row-control" aria-label={'Registration status for ' + entry.team_name} data={options} value={entry.status} allowDeselect={false} disabled={action.busy}
+              onChange={(status) => action.run(() => request('/staff/registrations/' + entry.id, 'PATCH', { status }))} />
+          </Group>
+        </Group>)}</div> : <Text c="dimmed">No registrations match this view.</Text>}
+      </Section>;
     }}</Result>}
   </Stack>;
 }

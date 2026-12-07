@@ -608,7 +608,7 @@ router.post('/tournaments/:id/registrations', write, asyncRoute(async (req, res)
   }
 }));
 
-router.get('/tournaments/:id/registrations', asyncRoute(async (req, res) => {
+router.get('/tournaments/:id/registrations', write, asyncRoute(async (req, res) => {
   if (!integerId(req.params.id)) return res.status(400).json({ error: 'Invalid tournament id.' });
   const { rows } = await pool.query(
     `SELECT r.*, t.name AS team_name FROM tournament_registrations r
