@@ -100,7 +100,7 @@ The captain agreement records acceptance of team participation and organization 
 
 The landing page links to Discord sign-in and to the web registration flow at `/dashboard/register`. The dashboard uses the same server membership, staff permissions, and tournament records as the Discord bot.
 
-1. Apply `backend/migrations/009_web_dashboard.sql` after the earlier migrations.
+1. Apply the migrations in `backend/migrations/` in order through `011_recruiting_contact.sql`.
 2. Set `WEB_ORIGIN` to the HTTPS website origin with no trailing slash. Set the ProNoobs `DISCORD_GUILD_ID`, and put the Discord application ID, client secret, and bot token in the backend environment. In Discord's Developer Portal, register the exact redirect URL `https://example.com/auth/callback` for that application.
 3. Set `WEB_DASHBOARD_JOBS=true` in the bot environment and restart the API and bot during rollout. The dashboard's Discord tools list queued and confirmed actions. An interrupted send is recorded as unconfirmed to avoid reposting it after a restart.
 4. Run `pnpm --dir dashboard install --frozen-lockfile` and `pnpm --dir dashboard build`. Serve the contents of `dashboard/dist` from the directory assigned to `/dashboard/` below. Keep the existing landing files and assets in the site document root.

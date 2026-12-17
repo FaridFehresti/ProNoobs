@@ -39,7 +39,15 @@ let server;
     startsAt: new Date(Date.now() + 864000000).toISOString(),
   });
   await write('/tournaments/' + event.id + '/registrations', 'POST', { teamId: 1 });
-  const panel = createCommunityPanel(api),
+  let soloWrites = 0;
+  let failSoloWrite = false;
+  const panel = createCommunityPanel(async (path, options) => {
+    if (path === url + '/solo' && options?.method === 'PUT') {
+      soloWrites++;
+      if (failSoloWrite) throw Error('Temporary service failure.');
+    }
+    return api(path, options);
+  }),
     announcements = createAnnouncements(api);
   let actor = '781';
   const guildId = '321';
@@ -66,7 +74,7 @@ let server;
       values,
       fields: { getTextInputValue: (k) => fields[k] },
       deferReply: async () => {},
-      deferUpdate: async () => {},
+      deferUpdate: async () => { i.deferred = true; },
     };
     for (const method of ['reply', 'update', 'editReply', 'showModal'])
       i[method] = async (p) => {
@@ -79,15 +87,58 @@ let server;
   const controls = (p) => p.components.flatMap((r) => r.toJSON().components);
   const key = (p, part) => controls(p).find((c) => c.custom_id.includes(part)).custom_id;
   let p = await click('club:find');
+  const recruiting = await click(key(p, 'club:recruiting:'));
+  const teamSelect = key(recruiting, 'recruitingTeam');
+  let detail = await click(teamSelect, ['1']);
+  assert.match(detail.content, /Team 11.*open slots/);
+  assert.doesNotMatch(detail.content, /Captain contact/);
+  await assert.rejects(() => write(root + '/teams/1/contact', 'PUT', { actor, enabled: true }), /Only the captain/);
+  actor = '11';
+  const settings = await click('club:contact:1');
+  assert.match(settings.content, /private/);
+  const shared = await click(key(settings, 'setContact'));
+  actor = '781';
+  detail = await click(teamSelect, ['1']);
+  assert.match(detail.content, /Captain contact · <@11>/);
+  assert.deepEqual(detail.allowedMentions, { parse: [] });
+  assert.equal((await api('/discord/community/322/' + event.id + '/recruiting/1')).captainContact, null);
+  assert.equal((await api(url + '/directory')).teams[0].captainContact, undefined);
+  actor = '11';
+  await click(key(shared, 'setContact'));
+  actor = '781';
+  assert.doesNotMatch((await click(teamSelect, ['1'])).content, /Captain contact/);
   p = await click(key(p, 'listSolo'));
-  p = await click(p.toJSON().custom_id, [], { name: 'Quiet carry', position: 'Mid' });
-  await click(key(p, 'club:save'));
-  assert.equal((await api(url + '/directory')).solos[0].feature, false);
+  const soloForm = p.toJSON();
+  assert.equal(controls(p).find((field) => field.custom_id === 'mmr').required, true);
+  const invalid = await click(soloForm.custom_id, [], { name: 'Quiet carry', position: 'Mid', mmr: '-1' });
+  assert.match(invalid.content, /whole-number MMR/);
+  const retryForm = await click(key(invalid, 'editSolo'));
+  assert.deepEqual(controls(retryForm).map((field) => field.value), ['Quiet carry', '-1', 'Mid']);
+  p = await click(retryForm.toJSON().custom_id, [], { name: 'Quiet carry', position: 'Mid', mmr: '0' });
+  assert.match(p.content, /Quiet carry · 0 MMR/);
+  failSoloWrite = true;
+  p = await click(key(p, 'saveSolo'));
+  assert.match(p.content, /Could not publish.*Temporary service failure/);
+  failSoloWrite = false;
+  const results = await Promise.all([click(key(p, 'saveSolo')), click(key(p, 'saveSolo'))]);
+  assert.equal(results.filter((result) => result.content.includes('visible in Find a team')).length, 1);
+  assert.equal(soloWrites, 2);
+  const solo = (await api(url + '/directory')).solos[0];
+  assert.equal(solo.feature, false);
+  assert.equal(solo.mmr, 0);
+  p = await click('club:listSolo:' + event.id);
+  assert.equal(controls(p).find((field) => field.custom_id === 'mmr').value, '0');
+  p = await click('club:directory:' + event.id + ':0');
+  assert.match(p.content, /Quiet carry · <@781> · 0 MMR/);
   actor = '782';
   p = await click('club:listSolo:' + event.id);
-  p = await click(p.toJSON().custom_id, [], { name: 'Moon', position: 'Support' });
-  p = await click(key(p, ':toggle:'));
-  await click(key(p, 'club:save'));
+  p = await click(p.toJSON().custom_id, [], { name: 'Moon', position: 'Support', mmr: '3200' });
+  p = await click(key(p, 'toggleSolo'));
+  const edit = await click(key(p, 'editSolo'));
+  assert.deepEqual(controls(edit).map((field) => field.value), ['Moon', '3200', 'Support']);
+  p = await click(edit.toJSON().custom_id, [], { name: 'Moon', position: 'Support', mmr: '3200' });
+  assert.match(p.content, /may appear in countdowns/);
+  await click(key(p, 'saveSolo'));
   const claims = await Promise.all([due(), due()]);
   assert.equal(claims.filter(Boolean).length, 1);
   const post = claims.find(Boolean);
@@ -102,7 +153,8 @@ let server;
   assert.match(countdown({ ...many, sequence: 1 }).embeds[0].toJSON().description, /Dex, Eve, Fox/);
   await setup('222');
   assert.equal(await due(), null);
-  await write(url + '/solo', 'PUT', { actor, name: 'Moon', position: 'Support', feature: false });
+  await write(url + '/solo', 'PUT', { actor, name: 'Moon', position: 'Support', feature: false, mmr: 3250 });
+  assert.equal((await api(url + '/directory')).solos.find((s) => s.actor === actor).mmr, 3250);
   await pool.query("UPDATE countdown_posts SET claimed_at=now()-interval '71 hours' WHERE id=$1", [
     post.post,
   ]);
@@ -192,6 +244,7 @@ let server;
   await write('/tournaments/' + event.id, 'PATCH', { startsAt: new Date(Date.now() - 10000).toISOString() });
   assert.equal(await due(), null);
   assert.equal((await api(url + '/directory')).solos.length, 0);
+  assert.match((await click(teamSelect, ['1'])).content, /no longer recruiting/);
   await write('/tournaments/' + event.id, 'PATCH', { status: 'completed' });
   const old = (await api(root + '/history')).find((e) => e.event === event.id).teams[0];
   await write('/discord/teams/1', 'PATCH', { actorDiscordId: '11', name: 'Renamed stack' });
@@ -204,9 +257,18 @@ let server;
   assert.doesNotMatch(p.content, /Renamed stack/);
   const next = await write('/tournaments', 'POST', {
     name: 'Dire Cup',
+    status: 'registration_open',
     startsAt: new Date(Date.now() + 86400000).toISOString(),
   });
   assert.equal((await due()).event.id, next.id);
+  const fullTeam = await write('/discord/teams', 'POST', {
+    name: 'Full stack', captainDiscordId: '606', captainDiscordName: 'Full captain',
+    captainDisplayName: 'Full captain', captainMmr: 2000, captainAgreementAccepted: true,
+    members: ['One', 'Two', 'Three', 'Four'].map((displayName) => ({ displayName, mmr: 2000 })),
+  });
+  await write('/discord/teams/' + fullTeam.id + '/registrations', 'POST', { actorDiscordId: '606', tournamentId: Number(next.id) });
+  await write(root + '/teams/' + fullTeam.id + '/contact', 'PUT', { actor: '606', enabled: true });
+  assert.equal(await api(root + '/' + next.id + '/recruiting/' + fullTeam.id), null);
   await write('/tournaments/' + next.id, 'PATCH', { status: 'cancelled' });
   assert.equal(await due(), null);
   const removable = await write('/tournaments', 'POST', { name: 'Temporary Cup' });

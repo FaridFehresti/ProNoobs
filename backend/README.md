@@ -19,6 +19,9 @@ psql -d pronoobs -f migrations/005_announcements.sql
 psql -d pronoobs -f migrations/006_tournament_community.sql
 psql -d pronoobs -f migrations/007_staff_activity_channel.sql
 psql -d pronoobs -f migrations/008_single_active_tournament.sql
+psql -d pronoobs -f migrations/009_web_dashboard.sql
+psql -d pronoobs -f migrations/010_solo_listing_mmr.sql
+psql -d pronoobs -f migrations/011_recruiting_contact.sql
 pnpm install
 ```
 

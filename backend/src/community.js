@@ -47,7 +47,7 @@ async function directory(db, guild, event) {
   const teams = await rows(db, teamsSQL, [event]);
   const solos = await rows(
     db,
-    `SELECT s.actor,s.name,s.position,s.feature FROM tournament_solos s JOIN tournaments t ON t.id=s.event WHERE s.guild=$1 AND s.event=$2 AND ${eligible}
+    `SELECT s.actor,s.name,s.position,s.feature,s.mmr FROM tournament_solos s JOIN tournaments t ON t.id=s.event WHERE s.guild=$1 AND s.event=$2 AND ${eligible}
  AND NOT EXISTS(SELECT FROM players p JOIN team_members m ON m.player_id=p.id WHERE p.discord_id=s.actor) ORDER BY s.actor`,
     [guild, event],
   );
@@ -67,6 +67,44 @@ router.get('/:guild/history', async (req, res) =>
     await rows(pool, 'SELECT * FROM tournament_archives ORDER BY ended_at DESC NULLS LAST,event DESC'),
   ),
 );
+router.param('team', (req, res, next, value) => (/^\d{1,18}$/.test(value) ? next() : res.sendStatus(400)));
+router.get('/:guild/teams/:team/contact', async (req, res) => {
+  const { guild, team } = req.params;
+  const { actor } = req.query;
+  if (!id(actor)) return res.sendStatus(400);
+  const settings = await one(pool,
+    `SELECT COALESCE(c.enabled,false) AS enabled FROM teams t
+     LEFT JOIN team_recruiting_contacts c ON c.team=t.id AND c.guild=$1
+     WHERE t.id=$2 AND t.captain_discord_id=$3`, [guild, team, actor]);
+  return settings ? res.json(settings) : res.status(403).json({ error: 'Only the captain can manage recruiting contact.' });
+});
+router.put('/:guild/teams/:team/contact', async (req, res) => {
+  const { guild, team } = req.params;
+  const { actor, enabled } = req.body;
+  if (!id(actor) || typeof enabled !== 'boolean') return res.sendStatus(400);
+  const settings = await one(pool,
+    `INSERT INTO team_recruiting_contacts (guild,team,enabled)
+     SELECT $1,id,$4 FROM teams WHERE id=$2 AND captain_discord_id=$3
+     ON CONFLICT (guild,team) DO UPDATE SET enabled=EXCLUDED.enabled RETURNING enabled`,
+    [guild, team, actor, enabled]);
+  return settings ? res.json(settings) : res.status(403).json({ error: 'Only the captain can manage recruiting contact.' });
+});
+router.get('/:guild/:event/recruiting/:team', async (req, res) => {
+  const { guild, event, team } = req.params;
+  const roster = await one(pool,
+    `SELECT t.name, count(m.player_id)::int AS players,
+       COALESCE(json_agg(json_build_object('name',p.display_name,'mmr',p.mmr,'captain',m.is_captain)
+         ORDER BY m.is_captain DESC,p.id) FILTER (WHERE p.id IS NOT NULL),'[]') AS roster,
+       CASE WHEN c.enabled THEN t.captain_discord_id END AS "captainContact"
+     FROM tournament_registrations r JOIN tournaments e ON e.id=r.tournament_id
+     JOIN teams t ON t.id=r.team_id LEFT JOIN team_members m ON m.team_id=t.id
+     LEFT JOIN players p ON p.id=m.player_id
+     LEFT JOIN team_recruiting_contacts c ON c.team=t.id AND c.guild=$1
+     WHERE e.id=$2 AND t.id=$3 AND r.status IN ('pending','approved')
+       AND e.status IN ('upcoming','registration_open') AND (e.starts_at IS NULL OR e.starts_at>now())
+     GROUP BY t.id,c.enabled HAVING count(m.player_id)<5`, [guild, event, team]);
+  res.json(roster || null);
+});
 router.get('/:guild/:event/directory', async (req, res) =>
   res.json(await directory(pool, req.params.guild, req.params.event)),
 );
@@ -74,7 +112,7 @@ router.get('/:guild/:event/prizes', async (req, res) =>
   res.json(await prizes(pool, req.params.guild, req.params.event)),
 );
 router.put('/:guild/:event/solo', async (req, res) => {
-  const { actor, name, position, feature } = req.body,
+  const { actor, name, position, feature, mmr } = req.body,
     { guild, event } = req.params;
   if (
     !id(actor) ||
@@ -84,11 +122,14 @@ router.put('/:guild/:event/solo', async (req, res) => {
     typeof feature !== 'boolean'
   )
     return res.sendStatus(400);
+  if (!Number.isInteger(mmr) || mmr < 0 || mmr > 2147483647)
+    return res.status(400).json({ error: 'Enter a whole-number MMR between 0 and 2,147,483,647.' });
   const saved = await pool.query(
-    `INSERT INTO tournament_solos SELECT $1,id,$3,$4,$5,$6 FROM tournaments WHERE id=$2 AND ${eligible}
+    `INSERT INTO tournament_solos (guild,event,actor,name,position,feature,mmr)
+ SELECT $1,id,$3,$4,$5,$6,$7 FROM tournaments WHERE id=$2 AND ${eligible}
  AND NOT EXISTS(SELECT FROM players p JOIN team_members m ON m.player_id=p.id WHERE p.discord_id=$3)
- ON CONFLICT(guild,event,actor) DO UPDATE SET name=$4,position=$5,feature=$6`,
-    [guild, event, actor, name.trim(), position.trim(), feature],
+ ON CONFLICT(guild,event,actor) DO UPDATE SET name=$4,position=$5,feature=$6,mmr=$7`,
+    [guild, event, actor, name.trim(), position.trim(), feature, mmr],
   );
   return saved.rowCount ? res.json({ saved: true }) : fail(res, 'Listing closed or already on a team.');
 });

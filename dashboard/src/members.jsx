@@ -206,19 +206,21 @@ export function Directory({ event, user, go }) {
       </Section>
       <Section title="Solo players" action={['upcoming', 'registration_open'].includes(event.status) &&
         <Button onClick={() => { setDraft(mine || { name: user.displayName || user.username, position: '', feature: false }); setPreview(false); }}>{mine ? 'Edit my listing' : 'List myself'}</Button>}>
-        {data.solos.map((solo) => <Group key={solo.actor} justify="space-between" className="data-row"><Text>{solo.name}</Text><Text c="dimmed">{solo.position || 'Any position'}</Text></Group>)}
+        {data.solos.map((solo) => <Group key={solo.actor} justify="space-between" className="data-row"><Text>{solo.name}</Text><Text c="dimmed">{solo.mmr != null && `${solo.mmr} MMR · `}{solo.position || 'Any position'}</Text></Group>)}
         {!data.solos.length && <Text c="dimmed">No players are listed.</Text>}
         {mine && <Button color="red" variant="subtle" onClick={() => setRemove(true)}>Remove my listing</Button>}
       </Section>
       {draft && <Modal opened title={preview ? 'Preview solo listing' : 'Looking for a team'} onClose={() => !action.busy && setDraft(null)}>
         <form onSubmit={async (e) => {
           e.preventDefault();
+          if (!Number.isInteger(draft.mmr) || draft.mmr < 0 || draft.mmr > 2147483647) return;
           if (!preview) return setPreview(true);
           if (await action.run(() => request(path + '/solo', 'PUT', draft))) setDraft(null);
         }}><Stack>
-          {preview ? <><Text fw={700}>{draft.name} · {draft.position || 'Any position'}</Text>
+          {preview ? <><Text fw={700}>{draft.name} · {draft.mmr} MMR · {draft.position || 'Any position'}</Text>
             <Text size="sm" c="dimmed">{draft.feature ? 'Your name may appear in Discord countdowns.' : 'Your name will stay off countdowns.'}</Text></> : <>
             <TextInput label="Display name" required maxLength={80} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.currentTarget.value })} />
+            <NumberInput label="Current MMR" required allowDecimal={false} min={0} max={2147483647} value={draft.mmr ?? ''} onChange={(mmr) => setDraft({ ...draft, mmr })} />
             <TextInput label="Preferred position" maxLength={60} value={draft.position} onChange={(e) => setDraft({ ...draft, position: e.currentTarget.value })} />
             <Checkbox label="Allow my name in Discord countdowns" checked={draft.feature} onChange={(e) => setDraft({ ...draft, feature: e.currentTarget.checked })} />
           </>}

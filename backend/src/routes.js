@@ -374,6 +374,22 @@ router.delete('/discord/teams/:id/members/:playerId', write, asyncRoute(async (r
   finally { client.release(); }
 }));
 
+router.get('/discord/teams/:id/registrations/:tournamentId', write, asyncRoute(async (req, res) => {
+  const { id, tournamentId } = req.params;
+  const actor = req.query.actorDiscordId;
+  if (!integerId(id) || !integerId(tournamentId) || !validDiscordActor(actor)) {
+    return res.status(400).json({ error: 'Provide a team, tournament, and Discord user ID.' });
+  }
+  const { rows: [entry] } = await pool.query(
+    `SELECT r.status FROM teams t LEFT JOIN tournament_registrations r
+       ON r.team_id=t.id AND r.tournament_id=$2
+     WHERE t.id=$1 AND t.captain_discord_id=$3`,
+    [id, tournamentId, actor.trim()],
+  );
+  if (!entry) return res.status(403).json({ error: 'Only this team’s captain can view its registration.' });
+  res.json(entry);
+}));
+
 router.post('/discord/teams/:id/registrations', write, asyncRoute(async (req, res) => {
   if (!integerId(req.params.id) || !integerId(String(req.body.tournamentId ?? ''))) {
     return res.status(400).json({ error: 'Provide valid team and tournament ids.' });

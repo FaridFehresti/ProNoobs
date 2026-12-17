@@ -24,6 +24,30 @@ const item = (label, value, description) => ({
   value: String(value),
   ...(description ? { description: String(description).slice(0, 100) } : {}),
 });
+const canRecruit = (event) => ['upcoming', 'registration_open'].includes(event.status) &&
+  (!event.starts_at || Date.parse(event.starts_at) > Date.now());
+const soloAction = (action, key, draft) => `club:${action}:${key}:${draft.revision}`;
+const soloModal = (key, draft) => modal(
+  soloAction('previewSolo', key, draft), 'Looking for a team',
+  input('name', 'Dota name', 80, draft.name),
+  input('mmr', 'Current MMR', 10, draft.mmrText),
+  input('position', 'Preferred position (optional)', 60, draft.position, false),
+);
+function soloPreview(key, draft) {
+  const listing = [plain(draft.name), draft.mmr + ' MMR', plain(draft.position)].filter(Boolean).join(' · ');
+  const visibility = draft.feature
+    ? 'Your name may appear in countdowns without a ping.'
+    : 'Your name will appear in the directory.';
+  return {
+    content: `**Your public listing**\n${listing}\n${visibility}`,
+    components: [row(
+      btn(soloAction('toggleSolo', key, draft), (draft.feature ? '☑' : '☐') + ' Feature my name in updates'),
+      btn(soloAction('saveSolo', key, draft), 'Publish listing', ButtonStyle.Success),
+      btn(soloAction('editSolo', key, draft), 'Edit details'),
+      btn(soloAction('cancelSolo', key, draft), 'Cancel'),
+    )],
+  };
+}
 function createCommunityPanel(api, activity = async () => {}) {
   const drafts = new Map();
   function keep(data) {
@@ -117,15 +141,59 @@ function createCommunityPanel(api, activity = async () => {}) {
         Number(arg || 0),
       );
     }
-    if (
-      action === 'previewSolo' ||
-      action === 'previewPrize' ||
-      action === 'save' ||
-      action === 'toggle' ||
-      action === 'cancel'
-    ) {
+    if (['previewSolo', 'editSolo', 'toggleSolo', 'saveSolo', 'cancelSolo'].includes(action)) {
       const draft = drafts.get(eventId);
-      if (!draft || draft.actor !== actor || draft.guild !== guild)
+      if (draft?.type !== 'solo' || draft.actor !== actor || draft.guild !== guild ||
+          String(draft.revision) !== arg)
+        return say('This listing form has expired. Use the latest preview or reopen Find a team.');
+      if (draft.saving) return say('Your listing is being published.');
+      if (action === 'editSolo') return i.showModal(soloModal(eventId, draft));
+      if (action === 'cancelSolo') {
+        drafts.delete(eventId);
+        return update('Cancelled.');
+      }
+      if (action === 'previewSolo') {
+        draft.name = i.fields.getTextInputValue('name').trim();
+        draft.position = i.fields.getTextInputValue('position').trim();
+        draft.mmrText = i.fields.getTextInputValue('mmr').trim();
+        draft.revision++;
+        const mmr = Number(draft.mmrText);
+        if (!draft.name || !/^\d+$/.test(draft.mmrText) || mmr > 2147483647) {
+          draft.mmr = undefined;
+          return say('Enter your Dota name and a whole-number MMR between 0 and 2,147,483,647.',
+            [row(btn(soloAction('editSolo', eventId, draft), 'Try again', ButtonStyle.Primary))]);
+        }
+        draft.mmr = mmr;
+        const preview = soloPreview(eventId, draft);
+        return say(preview.content, preview.components);
+      }
+      if (draft.mmr == null) return say('Complete the listing form first.');
+      if (action === 'toggleSolo') {
+        draft.feature = !draft.feature;
+        const preview = soloPreview(eventId, draft);
+        return update(preview.content, preview.components);
+      }
+      draft.saving = true;
+      try {
+        await i.deferUpdate();
+        await write(path + '/' + draft.event + '/solo', 'PUT', {
+          actor, name: draft.name, position: draft.position, feature: draft.feature, mmr: draft.mmr,
+        });
+      } catch (error) {
+        draft.saving = false;
+        const preview = soloPreview(eventId, draft);
+        const message = 'Could not publish your listing. ' + (error.message || 'Try again.');
+        return i.deferred
+          ? i.editReply({ ...preview, content: message + '\n\n' + preview.content, allowedMentions: quiet })
+          : say(message, preview.components);
+      }
+      drafts.delete(eventId);
+      await i.editReply({ content: 'Your listing is visible in Find a team.', components: [], allowedMentions: quiet });
+      return activity(i, { title: '🧩 Player looking for a team', description: `${draft.name}${draft.position ? ` · ${draft.position}` : ''}${draft.feature ? ' · Can appear in updates' : ''}`, kind: 'solo', eventId: draft.event });
+    }
+    if (['previewPrize', 'save', 'cancel'].includes(action)) {
+      const draft = drafts.get(eventId);
+      if (draft?.type !== 'prize' || draft.actor !== actor || draft.guild !== guild)
         return say('This preview expired. Open the panel again.');
       if (action === 'cancel') {
         drafts.delete(eventId);
@@ -133,75 +201,67 @@ function createCommunityPanel(api, activity = async () => {}) {
       }
       if (action === 'save') {
         drafts.delete(eventId);
-        const target = path + '/' + draft.event;
-        if (draft.type === 'solo') {
-          await write(target + '/solo', 'PUT', {
-            actor,
-            name: draft.name,
-            position: draft.position,
-            feature: draft.feature,
-          });
-          await activity(i, { title: '🧩 Player looking for a team', description: `${draft.name}${draft.position ? ` · ${draft.position}` : ''}${draft.feature ? ' · Can appear in updates' : ''}`, kind: 'solo', eventId: draft.event });
-        } else {
-          const pledge = await write(target + '/pledges', 'POST', {
-            actor,
-            category: draft.category,
-            description: draft.description,
-          });
-          await activity(i, { title: '🎁 Prize pledged', description: `${draft.category} · ${draft.description}`, kind: 'prize', eventId: draft.event, recordId: pledge.id });
-        }
-        return update(
-          draft.type === 'solo'
-            ? 'Your listing is visible in Find a team.'
-            : 'Pledge submitted for staff review.',
-        );
+        const pledge = await write(path + '/' + draft.event + '/pledges', 'POST', {
+          actor, category: draft.category, description: draft.description,
+        });
+        await activity(i, { title: '🎁 Prize pledged', description: `${draft.category} · ${draft.description}`, kind: 'prize', eventId: draft.event, recordId: pledge.id });
+        return update('Pledge submitted for staff review.');
       }
-      const solo = draft.type === 'solo';
-      if (action === 'toggle') draft.feature = !draft.feature;
-      if (action === 'previewSolo') {
-        draft.name = i.fields.getTextInputValue('name').trim();
-        draft.position = i.fields.getTextInputValue('position').trim();
-      }
-      if (action === 'previewPrize') {
-        draft.category = i.fields.getTextInputValue('category').trim();
-        draft.description = i.fields.getTextInputValue('description').trim();
-      }
-      const controls = [
-        btn('club:save:' + eventId, solo ? 'Publish listing' : 'Submit pledge', ButtonStyle.Success),
+      draft.category = i.fields.getTextInputValue('category').trim();
+      draft.description = i.fields.getTextInputValue('description').trim();
+      return say('**Review your pledge**\n' + plain(draft.category) + ' · ' + plain(draft.description), [row(
+        btn('club:save:' + eventId, 'Submit pledge', ButtonStyle.Success),
         btn('club:cancel:' + eventId, 'Cancel'),
-      ];
-      if (solo)
-        controls.unshift(
-          btn('club:toggle:' + eventId, (draft.feature ? '☑' : '☐') + ' Feature my name in updates'),
-        );
-      const text = solo
-        ? '**Your public listing**\n' +
-          plain(draft.name) +
-          (draft.position ? ' · ' + plain(draft.position) : '') +
-          '\n' +
-          (draft.feature
-            ? 'Your name may appear in countdowns without a ping.'
-            : 'Only the directory will show your name.')
-        : '**Review your pledge**\n' + plain(draft.category) + ' · ' + plain(draft.description);
-      return (action === 'toggle' ? update : say)(text, [row(...controls)]);
+      )]);
     }
     if (action === 'listSolo') {
       const dir = await api(scoped + '/directory'),
         own = dir.solos.find((s) => s.actor === actor);
-      const key = keep({ type: 'solo', guild, actor, event: eventId, feature: own?.feature || false });
-      return i.showModal(
-        modal(
-          'club:previewSolo:' + key,
-          'Looking for a team',
-          input('name', 'Dota name', 80, own?.name),
-          input('position', 'Preferred position (optional)', 60, own?.position, false),
-        ),
-      );
+      const draft = { type: 'solo', guild, actor, event: eventId, revision: 0,
+        feature: own?.feature || false, name: own?.name, position: own?.position, mmrText: own?.mmr?.toString() };
+      return i.showModal(soloModal(keep(draft), draft));
     }
     if (action === 'withdraw') {
       await write(scoped + '/solo', 'DELETE', { actor });
       await activity(i, { title: '🧩 Player withdrew their listing', description: 'Looking for a team listing removed.', kind: 'solo', eventId });
       return update('Your listing has been withdrawn.');
+    }
+    if (action === 'contact' || action === 'setContact') {
+      const url = path + '/teams/' + eventId + '/contact';
+      const settings = action === 'contact'
+        ? await api(url + '?actor=' + actor)
+        : await write(url, 'PUT', { actor, enabled: arg === 'on' });
+      const text = settings.enabled
+        ? 'Your Discord profile is shared on this server while your team appears in Recruiting teams.'
+        : 'Your Discord profile is private in Recruiting teams. Sharing lets players in this server open it while your team is recruiting.';
+      return (action === 'contact' ? say : update)(text, [row(btn(
+        'club:setContact:' + eventId + ':' + (settings.enabled ? 'off' : 'on'),
+        settings.enabled ? 'Hide my Discord profile' : 'Share my Discord profile',
+      ), btn('register:panel-mine', 'Manage roster'))]);
+    }
+    if (action === 'recruiting' || action === 'recruitingTeam') {
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const back = row(btn('club:find', 'Find a team'));
+      const respond = (content, components) => i.editReply({ content, components, allowedMentions: quiet });
+      if (action === 'recruitingTeam') {
+        const team = await api(scoped + '/recruiting/' + i.values[0]);
+        const browse = row(btn('club:recruiting:' + eventId, 'Back to recruiting teams'));
+        if (!team) return respond('This team is no longer recruiting for this tournament.', [browse, back]);
+        const open = 5 - team.players;
+        const roster = team.roster.map((p) => `${plain(p.name)} · ${p.mmr} MMR${p.captain ? ' · Captain' : ''}`);
+        const contact = team.captainContact ? '\nCaptain contact · <@' + team.captainContact + '>' : '';
+        return respond([`**${plain(team.name)}** · ${open} open ${open === 1 ? 'slot' : 'slots'}`, ...roster].join('\n') + contact, [browse, back]);
+      }
+      const event = await api(path + '/current');
+      if (!event || String(event.id) !== eventId || !canRecruit(event))
+        return respond('Recruiting is closed for this tournament.', [back]);
+      const dir = await api(scoped + '/directory');
+      const teams = dir.teams.filter((team) => team.players < 5);
+      return respond(teams.length ? '**Recruiting teams**' : 'No teams are recruiting for this tournament.', [
+        ...options('recruitingTeam:' + eventId, 'Choose a team to view its roster',
+          teams.map((team) => item(team.name, team.id, (5 - team.players) + ' open slots'))),
+        back,
+      ]);
     }
     if (action === 'category') {
       const cat = i.values[0] === 'custom' ? '' : i.values[0].slice(1);
@@ -333,10 +393,10 @@ function createCommunityPanel(api, activity = async () => {}) {
     if (action === 'find') {
       const dir = await api(target + '/directory'),
         own = dir.solos.find((s) => s.actor === actor);
-      const active =
-        ['upcoming', 'registration_open'].includes(event.status) &&
-        (!event.starts_at || Date.parse(event.starts_at) > Date.now());
+      const active = canRecruit(event);
+      const recruiting = active ? dir.teams.filter((t) => t.players < 5).length : 0;
       const controls = [btn('club:directory:' + eid + ':0', 'Browse players and teams')];
+      if (recruiting) controls.push(btn('club:recruiting:' + eid, 'Recruiting teams'));
       if (active)
         controls.push(
           btn(
@@ -352,7 +412,7 @@ function createCommunityPanel(api, activity = async () => {}) {
           '**\n' +
           dir.solos.length +
           ' solo players · ' +
-          dir.teams.filter((t) => t.players < 5).length +
+          recruiting +
           ' recruiting teams',
         [row(...controls)],
       );
@@ -366,7 +426,9 @@ function createCommunityPanel(api, activity = async () => {}) {
             .filter((t) => t.players < 5)
             .map((t) => plain(t.name) + ' · ' + (5 - t.players) + ' open slots'),
           ...dir.solos.map(
-            (s) => plain(s.name) + ' · <@' + s.actor + '>' + (s.position ? ' · ' + plain(s.position) : ''),
+            (s) => plain(s.name) + ' · <@' + s.actor + '>' +
+              (s.mmr == null ? '' : ' · ' + s.mmr + ' MMR') +
+              (s.position ? ' · ' + plain(s.position) : ''),
           ),
         ],
         'directory:' + eventId,

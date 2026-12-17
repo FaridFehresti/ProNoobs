@@ -78,7 +78,8 @@ const server = app.listen(0, '127.0.0.1');
       memberPermissions: { has: () => admin },
       isMessageComponent: () => type !== 'modal',
       isModalSubmit: () => type === 'modal',
-      isChatInputCommand: () => false,
+      commandName: type === 'command' ? customId : undefined,
+      isChatInputCommand: () => type === 'command',
       isButton: () => type === 'button',
       isStringSelectMenu: () => type === 'string',
       isRoleSelectMenu: () => type === 'role',
@@ -104,6 +105,7 @@ const server = app.listen(0, '127.0.0.1');
   }
   const controls = (p) => p.components.flatMap((r) => r.toJSON().components);
   const key = (p, part) => controls(p).find((c) => c.custom_id.includes(part)).custom_id;
+  assert.equal(key(await call('command', 'help'), 'club:find'), 'club:find');
   async function flow(mode, target, teamMode, cancel = false) {
     let p = await call('button', 'admin:dashboard:broadcast');
     p = await call('string', key(p, ':mode:'), [mode]);
@@ -163,7 +165,7 @@ const server = app.listen(0, '127.0.0.1');
   p = await call('modal', p.toJSON().custom_id, [], { name: 'Edited', mmr: '45' });
   assert.match(p.content, /Player updated/);
   p = await call('button', 'register:panel-start');
-  assert.ok(key(p, 'register:review:'));
+  assert.match(p.content, /Roster setup|Registration status/);
   user.id = '77';
   p = await call('button', 'register:panel-start');
   assert.equal(p.toJSON().custom_id, 'register:team-details');
@@ -174,6 +176,15 @@ const server = app.listen(0, '127.0.0.1');
     captainName: 'Captain',
     captainMmr: '3000',
   });
+  assert.match(p.content, /1\/5 players/);
+  p = await call('button', key(p, 'add-server-member'));
+  p = await call('button', key(p, 'back-to-draft'));
+  assert.match(p.content, /1\/5 players/);
+  p = await call('button', key(p, 'add-off-server-member'));
+  p = await call('modal', p.toJSON().custom_id, [], {
+    displayName: 'Panther support', mmr: '3000', dotaFriendId: '',
+  });
+  assert.match(p.content, /2\/5 players[\s\S]*Panther support/);
   p = await call('button', key(p, 'register:finish-teammates'));
   p = await call('button', key(p, 'register:accept-agreement'));
   assert.match(p.content, /Team created/);
@@ -187,8 +198,16 @@ const server = app.listen(0, '127.0.0.1');
       body: JSON.stringify(body),
     });
   await api('/tournaments/1', 'PATCH', { maxTeams: 2 });
-  p = await call('button', key(p, 'register:submit:'));
+  const confirm = key(p, 'register:submit:');
+  p = await call('button', confirm);
   assert.match(p.content, /Registration submitted/);
+  assert.match(p.content, /Pending review/);
+  const refresh = key(p, 'register:status:');
+  assert.match((await call('button', confirm)).content, /Pending review/);
+  assert.match((await call('command', 'register')).content, /Pending review/);
+  const [, , teamId, tournamentId] = confirm.split(':');
+  const deniedStatus = await api(`/discord/teams/${teamId}/registrations/${tournamentId}?actorDiscordId=11`, 'GET');
+  assert.equal(deniedStatus.status, 403);
   p = await call('button', 'register:panel-mine');
   assert.match(p.content, /Team roster/);
   const png = Buffer.from('89504e470d0a1a0a', 'hex');
@@ -213,6 +232,29 @@ const server = app.listen(0, '127.0.0.1');
   p = await call('string', key(p, 'admin:registration:entry'), ['3']);
   p = await call('button', key(p, ':approved'));
   assert.match(p.content, /approved/);
+  assert.match((await call('button', refresh)).content, /Approved/);
+  await api('/tournaments/1', 'PATCH', { status: 'in_progress' });
+  assert.match((await call('button', 'register:panel-start')).content, /Approved/);
+  for (const [status, label] of [['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']]) {
+    assert.ok((await api('/registrations/3', 'PATCH', { status })).ok);
+    assert.match((await call('button', refresh)).content, new RegExp(label));
+  }
+  user.id = '79';
+  let draft = await call('button', 'register:panel-mine');
+  draft = await call('button', key(draft, 'team:create'));
+  draft = await call('modal', draft.toJSON().custom_id, [], {
+    teamName: 'Full draft', captainName: 'Draft captain', captainMmr: '2000',
+  });
+  for (const displayName of ['Draft one', 'Draft two', 'Draft three', 'Draft four']) {
+    draft = await call('button', key(draft, 'add-off-server-member'));
+    draft = await call('modal', draft.toJSON().custom_id, [], { displayName, mmr: '2000', dotaFriendId: '' });
+  }
+  assert.match(draft.content, /5\/5 players/);
+  assert.ok(controls(draft).filter((control) => control.custom_id.startsWith('register:add-'))
+    .every((control) => control.disabled));
+  assert.equal(controls(draft).find((control) => control.custom_id === 'register:finish-teammates').label,
+    'Review captain agreement');
+  user.id = '77';
   await api('/tournaments/1', 'PATCH', { status: 'completed' });
   p = await call('button', 'register:panel-mine');
   assert.match(p.content, /Team roster/);

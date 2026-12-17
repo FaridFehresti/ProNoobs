@@ -1,4 +1,4 @@
-const { startCommunityPosts } = require('./community-posts');
+const { startCommunityPosts, plain } = require('./community-posts');
 const { createCommunityPanel } = require('./community-panel');
 const { pagedMenu, turnPage } = require('./paged-menu');
 const {
@@ -157,6 +157,37 @@ function registrationReviewPayload(team, tournament) {
   };
 }
 
+function registrationOpen(tournament) {
+  return tournament?.status === 'registration_open' &&
+    (!tournament.registration_deadline || Date.parse(tournament.registration_deadline) > Date.now());
+}
+
+async function getRegistrationStatus(interaction, teamId, tournamentId) {
+  const { status } = await api(`/discord/teams/${teamId}/registrations/${tournamentId}?actorDiscordId=${encodeURIComponent(interaction.user.id)}`);
+  return status;
+}
+
+function registrationStatusPayload(team, tournament, status, notice = '') {
+  const label = { pending: 'Pending review', approved: 'Approved', rejected: 'Rejected', withdrawn: 'Withdrawn' }[status];
+  return {
+    content: [notice, `**Registration status · ${plain(tournament.name)}**`, `Status: **${label}**`].filter(Boolean).join('\n'),
+    embeds: [teamEmbed(team, tournament)],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('register:panel-mine').setLabel('Manage roster').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`register:status:${team.id}:${tournament.id}`).setLabel('Refresh status').setStyle(ButtonStyle.Primary),
+    )],
+    allowedMentions: { parse: [] },
+  };
+}
+
+function registrationClosedPayload() {
+  return {
+    content: 'Tournament registration is closed.', embeds: [],
+    components: [new ActionRowBuilder().addComponents(new ButtonBuilder()
+      .setCustomId('register:panel-mine').setLabel('Manage roster').setStyle(ButtonStyle.Secondary))],
+  };
+}
+
 async function ensureGuildRole(guild, name, reason) {
   const existing = guild.roles.cache.find((role) => role.name.toLocaleLowerCase() === name.toLocaleLowerCase());
   return existing || guild.roles.create({ name, reason });
@@ -203,7 +234,9 @@ function rosterStepComponents(team, tournamentId = '') {
     new ButtonBuilder().setCustomId(`team:logo-help:${team.id}${context}`).setLabel('Change logo').setStyle(ButtonStyle.Secondary),
     ...(tournamentId ? [new ButtonBuilder().setCustomId(`register:review:${team.id}:${tournamentId}`).setLabel('Review & register').setStyle(ButtonStyle.Success)] : []),
   ), new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`team:player:${team.id}${context}`)
-    .setPlaceholder('Manage a roster member').addOptions(team.members.map(m => ({ label: m.displayName.slice(0,100), value: String(m.id) }))))];
+    .setPlaceholder('Manage a roster member').addOptions(team.members.map(m => ({ label: m.displayName.slice(0,100), value: String(m.id) })))),
+  new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`club:contact:${team.id}`)
+    .setLabel('Recruiting contact').setStyle(ButtonStyle.Secondary))];
 }
 
 async function showRosterStep(interaction, teamId, tournamentId = '', notice = '') {
@@ -229,33 +262,39 @@ function helpMessage() {
     '**Register for the current tournament** — review your roster, then confirm.',
     '**Manage my team** — create a team, edit players, or upload a logo even when registration is closed.',
     '**Browse teams** — view rosters and recruiting status.',
+    '**Find a team** — browse recruiting teams or list yourself as a solo player.',
     'Staff can publish the public and staff panels with `/admin panel setup`.',
   ].join('\n');
 }
 
 async function beginRegistration(interaction) {
-  const tournaments = await api('/discord/tournaments/open');
-  if (!tournaments.length) {
-    await interaction.reply({
+  const [tournament, teams] = await Promise.all([
+    api('/tournaments/current'),
+    api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`),
+  ]);
+  const team = teams[0];
+  if (tournament && team) {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const status = await getRegistrationStatus(interaction, team.id, tournament.id);
+    if (status) return interaction.editReply(registrationStatusPayload(team, tournament, status));
+    if (registrationOpen(tournament)) return showRosterStep(interaction, team.id, tournament.id);
+  }
+  if (!registrationOpen(tournament)) {
+    const method = tournament && team ? 'editReply' : 'reply';
+    await interaction[method]({
       embeds: [new EmbedBuilder()
         .setColor(0xf0ad4e)
         .setTitle('No registrations open right now')
         .setDescription('The current tournament is not accepting teams right now. Please check back soon.')
         .setFooter({ text: 'Your team details have not been submitted.' })],
-      components: [],
-      flags: MessageFlags.Ephemeral,
+      components: [new ActionRowBuilder().addComponents(new ButtonBuilder()
+        .setCustomId('register:panel-mine').setLabel('Manage my team').setStyle(ButtonStyle.Secondary))],
+      ...(method === 'reply' ? { flags: MessageFlags.Ephemeral } : {}),
     });
     return;
   }
-  const tournamentId = tournaments[0].id;
-  const teams = await api(`/discord/teams/mine?discordId=${encodeURIComponent(interaction.user.id)}`);
-  pendingRegistrations.set(interaction.user.id, { tournamentId });
-  if (teams.length) {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    await showRosterStep(interaction, teams[0].id, tournamentId);
-  } else {
-    await interaction.showModal(registrationModal(tournaments[0].name));
-  }
+  pendingRegistrations.set(interaction.user.id, { tournamentId: tournament.id });
+  await interaction.showModal(registrationModal(tournament.name));
 }
 
 const activity = createActivityLog(api);
@@ -299,14 +338,17 @@ function agreementPrompt() {
   };
 }
 
-function registrationMemberChoices() {
+function registrationMemberChoices(team) {
+  const full = team.members.length >= 4;
+  const roster = [`${plain(team.captainDisplayName)} · Captain`, ...team.members.map((member) => plain(member.displayName))];
   return {
-    content: 'Add teammates from this server by searching for their Discord account, or enter an off-server teammate manually. You can add up to four.',
+    content: `**Draft roster · ${roster.length}/5 players**\n${roster.join('\n')}`,
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('register:add-server-member').setLabel('Search server members').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId('register:add-off-server-member').setLabel('Enter off-server teammate').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('register:finish-teammates').setLabel('Continue').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('register:add-server-member').setLabel('Search server members').setStyle(ButtonStyle.Primary).setDisabled(full),
+      new ButtonBuilder().setCustomId('register:add-off-server-member').setLabel('Enter off-server teammate').setStyle(ButtonStyle.Secondary).setDisabled(full),
+      new ButtonBuilder().setCustomId('register:finish-teammates').setLabel('Review captain agreement').setStyle(ButtonStyle.Success),
     )],
+    allowedMentions: { parse: [] },
     flags: MessageFlags.Ephemeral,
   };
 }
@@ -319,8 +361,9 @@ function registrationMemberSelect() {
     .setMaxValues(1);
   return {
     content: 'Search for and select a server member. You’ll enter their Dota name, MMR, and optional Dota Friend ID next.',
-    components: [new ActionRowBuilder().addComponents(select)],
-    flags: MessageFlags.Ephemeral,
+    components: [new ActionRowBuilder().addComponents(select), new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('register:back-to-draft').setLabel('Back to roster').setStyle(ButtonStyle.Secondary),
+    )],
   };
 }
 
@@ -400,7 +443,11 @@ client.once('ready', (readyClient) => {
 client.on('interactionCreate', async (interaction) => {
   try {
     if (interaction.isChatInputCommand() && interaction.commandName === 'help') {
-      await interaction.reply({ content: helpMessage(), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      await interaction.reply({
+        content: helpMessage(), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] },
+        components: [new ActionRowBuilder().addComponents(new ButtonBuilder()
+          .setCustomId('club:find').setLabel('Find a team').setStyle(ButtonStyle.Primary))],
+      });
       return;
     }
 
@@ -469,8 +516,7 @@ client.on('interactionCreate', async (interaction) => {
         embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle(`🏆 ${tournament.name.slice(0, 200)}`)
           .setDescription(tournament.description || 'The next battle is on the board.')
           .addFields({ name: 'Status', value: tournament.status.replace(/_/g, ' ') })],
-        components: tournament.status === 'registration_open' &&
-          (!tournament.registration_deadline || Date.parse(tournament.registration_deadline) > Date.now())
+        components: registrationOpen(tournament)
           ? [new ActionRowBuilder().addComponents(new ButtonBuilder()
             .setCustomId('register:panel-start').setLabel('Register now').setStyle(ButtonStyle.Success))]
           : [],
@@ -665,8 +711,15 @@ client.on('interactionCreate', async (interaction) => {
         captainMmr,
         members: [],
       };
-      await interaction.reply(registrationMemberChoices());
+      await interaction.reply(registrationMemberChoices(pending.team));
       return;
+    }
+
+    if (interaction.isButton() && interaction.customId === 'register:back-to-draft') {
+      const team = pendingRegistrations.get(interaction.user.id)?.team;
+      if (!team) return interaction.reply({ content: 'This registration expired. Open the registration panel again.', flags: MessageFlags.Ephemeral });
+      const { flags, ...payload } = registrationMemberChoices(team);
+      return interaction.update(payload);
     }
 
     if (interaction.isButton() && interaction.customId === 'register:add-server-member') {
@@ -729,7 +782,7 @@ client.on('interactionCreate', async (interaction) => {
         mmr,
         ...(dotaFriendId ? { steamId: dotaFriendId } : {}),
       });
-      await interaction.reply(registrationMemberChoices());
+      await interaction.reply(registrationMemberChoices(pending.team));
       return;
     }
 
@@ -760,7 +813,7 @@ client.on('interactionCreate', async (interaction) => {
         ...(dotaFriendId ? { steamId: dotaFriendId } : {}),
       });
       pendingLinkedMembers.delete(interaction.user.id);
-      await interaction.reply(registrationMemberChoices());
+      await interaction.reply(registrationMemberChoices(pending.team));
       return;
     }
 
@@ -805,11 +858,16 @@ client.on('interactionCreate', async (interaction) => {
       return;
     }
 
-    if (interaction.isButton() && interaction.customId.startsWith('register:review:')) {
+    if (interaction.isButton() && /^register:(review|status):/.test(interaction.customId)) {
       const [, , teamId, tournamentId] = interaction.customId.split(':');
-      const team = await api(`/discord/teams/${teamId}`);
-      const tournament = await api(`/tournaments/${tournamentId}`);
-      await interaction.update(registrationReviewPayload(team, tournament));
+      await interaction.deferUpdate();
+      const [status, team, tournament] = await Promise.all([
+        getRegistrationStatus(interaction, teamId, tournamentId),
+        api(`/teams/${teamId}`), api(`/tournaments/${tournamentId}`),
+      ]);
+      if (status) return interaction.editReply(registrationStatusPayload(team, tournament, status));
+      if (!registrationOpen(tournament)) return interaction.editReply(registrationClosedPayload());
+      await interaction.editReply(registrationReviewPayload(team, tournament));
       return;
     }
 
@@ -832,10 +890,23 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isButton() && interaction.customId.startsWith('register:submit:')) {
       const [, , teamId, tournamentId] = interaction.customId.split(':');
       await interaction.deferUpdate();
-      const registration = await api(`/discord/teams/${teamId}/registrations`, {
-        method: 'POST',
-        body: JSON.stringify({ actorDiscordId: interaction.user.id, tournamentId: Number(tournamentId) }),
-      });
+      const [status, team, tournament] = await Promise.all([
+        getRegistrationStatus(interaction, teamId, tournamentId),
+        api(`/teams/${teamId}`), api(`/tournaments/${tournamentId}`),
+      ]);
+      if (status) return interaction.editReply(registrationStatusPayload(team, tournament, status));
+      if (!registrationOpen(tournament)) return interaction.editReply(registrationClosedPayload());
+      let registration;
+      try {
+        registration = await api(`/discord/teams/${teamId}/registrations`, {
+          method: 'POST',
+          body: JSON.stringify({ actorDiscordId: interaction.user.id, tournamentId: Number(tournamentId) }),
+        });
+      } catch (error) {
+        const saved = await getRegistrationStatus(interaction, teamId, tournamentId).catch(() => null);
+        if (saved) return interaction.editReply(registrationStatusPayload(team, tournament, saved));
+        throw error;
+      }
       await activity(interaction, { title: '🏆 Tournament registration submitted', description: `Team #${teamId} · tournament #${tournamentId} · ${registration.status}`, kind: 'registration', eventId: tournamentId, recordId: registration.id });
       let roleStatus = 'Team and captain roles assigned.';
       try {
@@ -845,17 +916,8 @@ client.on('interactionCreate', async (interaction) => {
         console.error(`Role assignment failed for team ${teamId}:`, error);
         roleStatus = 'Registration was submitted, but Discord roles could not be assigned. Ask an admin to check Manage Roles and the bot role position.';
       }
-      let registeredTeam;
-      try {
-        registeredTeam = await api(`/discord/teams/${teamId}`);
-      } catch (error) {
-        console.error(`Could not refresh team ${teamId} after registration:`, error);
-      }
-      await interaction.editReply({
-        content: `✅ **Registration submitted**\nStatus: **${registration.status}**\n${roleStatus}`,
-        embeds: registeredTeam ? [teamEmbed(registeredTeam)] : [],
-        components: [],
-      });
+      await interaction.editReply(registrationStatusPayload(team, tournament, registration.status,
+        `✅ **Registration submitted**\n${roleStatus}`));
       return;
     }
 
