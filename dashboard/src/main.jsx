@@ -43,6 +43,7 @@ const pageDescriptions = {
   'staff/discord': 'Publish panels and send tournament updates.',
 };
 const invite = 'https://discord.gg/DKMRnJsqV';
+const registrationInvite = 'https://discord.gg/jRNRJW9A7';
 const getPage = () => window.location.pathname.slice('/dashboard'.length).split('/').filter(Boolean).join('/') || 'home';
 const pageUrl = (page) => page === 'home' ? '/dashboard/' : '/dashboard/' + page;
 const loginUrl = (page) => '/auth/login?next=' + encodeURIComponent(pageUrl(page));
@@ -51,6 +52,51 @@ function Brand() {
   return <a className="brand" href="/"><img src="/assets/pro-noobs-ogre-logo.webp" alt="" width="42" height="42" />
     <span>ProNoobs <small>DOTA</small></span></a>;
 }
+
+function RegistrationOptions({ session, checking, check, loginMessage }) {
+  return <>
+    <div className="registration-intro" style={{ '--registration-art': "url('/assets/drow-ranger-scene.webp')" }}>
+      <Title order={1}>Register your team</Title>
+      <Text>Choose where to register for the ProNoobs tournament.</Text>
+    </div>
+    {typeof loginMessage === 'string' && <Alert color="yellow" role="status">{loginMessage}</Alert>}
+    <div className="registration-options">
+      <section className="registration-option registration-option-web" aria-labelledby="registration-web">
+        <div className="registration-option-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4.5" width="18" height="15" rx="3" />
+            <path d="M3 9h18m-12 5 2 2 4-4" />
+          </svg>
+        </div>
+        <Title order={2} id="registration-web">Register on the web</Title>
+        <Text>Sign in with Discord, then choose or create your team and review your roster here.</Text>
+        <div className="registration-option-action">
+          {session?.loading ? <Text size="sm" role="status">Checking your Discord session…</Text> : session?.error ? <>
+            <Text size="sm" role="alert">{session.error}</Text>
+            <Button loading={checking} onClick={check}>Try again</Button>
+          </> : <Button component="a" href={loginUrl('register')}>Sign in with Discord</Button>}
+        </div>
+      </section>
+      <section className="registration-option registration-option-discord" aria-labelledby="registration-discord">
+        <div className="registration-option-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 17.5H6a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6l-5 3z" />
+            <path d="m10 14 2-4m3 2h2" />
+          </svg>
+        </div>
+        <Title order={2} id="registration-discord">Register in Discord</Title>
+        <Text>Open the registration channel and use the panel or run <code>/register</code> in Discord.</Text>
+        <div className="registration-option-action">
+          <Button component="a" href={registrationInvite} target="_blank" rel="noreferrer" variant="default"
+            rightSection={<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10" /></svg>}>
+            Open Discord
+          </Button>
+        </div>
+      </section>
+    </div>
+  </>;
+}
+
 function Welcome({ page, session, refresh }) {
   const [checking, setChecking] = useState(false);
   const action = useAction();
@@ -65,10 +111,12 @@ function Welcome({ page, session, refresh }) {
     await refresh();
     setChecking(false);
   }
+  const chooseRegistration = page === 'register' && !session?.user;
   return <div className="welcome">
     <header className="welcome-header"><Brand /></header>
-    <main className="welcome-main">
-      <Section title={session?.user ? 'Join the ProNoobs server' : page === 'register' ? 'Register your team' : 'Tournament dashboard'}>
+    <main className={chooseRegistration ? 'welcome-main registration-welcome' : 'welcome-main'}>
+      {chooseRegistration ? <RegistrationOptions session={session} checking={checking} check={check} loginMessage={loginMessage} /> :
+      <Section title={session?.user ? 'Join the ProNoobs server' : 'Tournament dashboard'}>
         {typeof loginMessage === 'string' && <Alert color="yellow" role="status">{loginMessage}</Alert>}
         {session?.loading ? <Text c="dimmed" role="status">Checking your Discord session…</Text> : session?.error ? <>
           <Alert color="red" role="alert">{session.error}</Alert><Button loading={checking} onClick={check}>Try again</Button>
@@ -81,10 +129,10 @@ function Welcome({ page, session, refresh }) {
               await refresh();
             }, '')}>Log out</Button></Group><Feedback action={action} />
         </> : <>
-          <Text c="dimmed">{page === 'register' ? 'Sign in with Discord to choose your team and register for the current tournament.' : 'Sign in with Discord to manage your team, follow tournaments, and take part in the community.'}</Text>
+          <Text c="dimmed">Sign in with Discord to manage your team, follow tournaments, and take part in the community.</Text>
           <Button component="a" href={loginUrl(page)}>Log in with Discord</Button>
         </>}
-      </Section>
+      </Section>}
     </main>
   </div>;
 }

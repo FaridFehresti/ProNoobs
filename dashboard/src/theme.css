@@ -66,6 +66,99 @@ button, a, input, textarea { touch-action: manipulation; }
 .welcome { min-height: 100dvh; background: radial-gradient(ellipse at 70% 5%, #231935 0, transparent 53%), #0a0911; }
 .welcome-header { padding: .75rem clamp(1rem, 5vw, 3rem); border-bottom: 1px solid var(--dashboard-border); }
 .welcome-main { width: min(100% - 2rem, 34rem); margin: clamp(2rem, 10vh, 7rem) auto; }
+.registration-welcome {
+  display: grid;
+  width: min(100% - 2rem, 59rem);
+  gap: clamp(14px, 2.5vw, 22px);
+  margin-block: clamp(1.25rem, 6vh, 4.5rem) 3rem;
+}
+.registration-intro {
+  display: grid;
+  align-content: end;
+  min-height: clamp(10rem, 22vw, 14rem);
+  gap: 8px;
+  padding: clamp(20px, 4.5vw, 40px);
+  border: 1px solid var(--dashboard-border);
+  border-radius: 20px;
+  background:
+    linear-gradient(90deg, #171223 10%, rgb(23 18 35 / 90%) 48%, rgb(23 18 35 / 28%)),
+    linear-gradient(0deg, #171223, transparent 75%),
+    var(--registration-art) center 43% / cover no-repeat #171223;
+}
+.registration-intro h1 {
+  font-size: clamp(2.15rem, 5vw, 3.75rem);
+  line-height: 1.08;
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+.registration-intro p { max-width: 35ch; color: #e2d9ed; }
+.registration-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(14px, 2.5vw, 22px);
+}
+.registration-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid var(--option-border);
+  border-radius: 18px;
+  background: linear-gradient(145deg, var(--option-glow), transparent 70%), var(--dashboard-surface);
+  box-shadow: 0 16px 40px rgb(5 3 10 / 24%);
+}
+.registration-option-web {
+  --option-accent: #ffb79f;
+  --option-border: rgb(255 167 140 / 29%);
+  --option-glow: rgb(248 116 93 / 9%);
+}
+.registration-option-discord {
+  --option-accent: #c8c0ff;
+  --option-border: rgb(174 160 255 / 33%);
+  --option-glow: rgb(145 128 255 / 13%);
+}
+.registration-option-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  margin-bottom: 5px;
+  border: 1px solid var(--option-border);
+  border-radius: 14px;
+  background: var(--option-glow);
+  color: var(--option-accent);
+}
+.registration-option svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.registration-option h2 { font-size: clamp(1.25rem, 2.5vw, 1.5rem); line-height: 1.2; letter-spacing: -.035em; }
+.registration-option p { color: #d3cadf; }
+.registration-option code { color: var(--option-accent); font-size: .9em; }
+.registration-option-action { display: grid; align-self: stretch; gap: 10px; margin-top: auto; padding-top: 12px; }
+.registration-option-action .mantine-Button-root { min-height: 46px; }
+.registration-option-action .mantine-Button-root svg { width: 16px; height: 16px; }
+.registration-option-web .mantine-Button-root {
+  color: #211118;
+  background-color: #ff8e76;
+}
+.registration-option-web .mantine-Button-root:hover { background-color: #ffad8b; }
+.registration-option-discord .mantine-Button-root {
+  --button-bg: #292147;
+  --button-hover: #382d61;
+  --button-color: #ede8ff;
+  --button-bd: 1px solid var(--option-border);
+}
+@media (max-width: 38rem) {
+  .registration-options { grid-template-columns: minmax(0, 1fr); }
+  .registration-intro { background-position: center, center, 61% center; }
+}
 .skip { position: fixed; z-index: 9999; top: .5rem; left: .5rem; padding: .75rem; background: #211827; transform: translateY(-200%); }
 .skip:focus { transform: none; }
 @media (max-width: 47.99em) {
