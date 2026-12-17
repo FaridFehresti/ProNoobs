@@ -25,45 +25,135 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="icon" type="image/webp" href="./assets/pro-noobs-ogre-logo.webp" />
-    <link rel="stylesheet" href="./styles.css?v=dashboard-account" />
+    <link rel="stylesheet" href="./styles.css?v=tournament-ux" />
   </head>
   <body>
+    <a class="skip-link" href="#top">Skip to content</a>
     <svg class="icon-definitions" aria-hidden="true"><symbol id="discord-mark" viewBox="0 0 24 24"><path d="M20.317 4.3698a19.7913 19.7913 0 0 0-4.8851-1.5152.0741.0741 0 0 0-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3935-.4058-.8742-.6177-1.2495a.077.077 0 0 0-.0785-.037 19.7363 19.7363 0 0 0-4.8852 1.515.0699.0699 0 0 0-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 0 0 .0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 0 0 .0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 0 0-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 0 1-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 0 1 .0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 0 1 .0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 0 1-.0066.1276 12.2986 12.2986 0 0 1-1.873.8914.0766.0766 0 0 0-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 0 0 .0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 0 0 .0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 0 0-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189z"/></symbol></svg>
-    <div id="root">
-      <div class="site-shell">
-        <header class="topbar">
-          <a class="wordmark logo-link" href="#top" aria-label="ProNoobs Dota home"><img class="brand-logo" src="./assets/pro-noobs-ogre-logo.webp" alt="ProNoobs Dota logo featuring Ogre Magi" /></a>
-          <nav aria-label="Main navigation"><a href="#about">About</a><a href="#tournament">Tournament</a></nav>
-          <a class="nav-cta discord-button" href="/auth/login"><svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>Log in with Discord</a>
-        </header>
-        <main id="top">
-          <section class="hero" aria-labelledby="hero-title">
-            <div class="hero-copy">
-              <h1 id="hero-title">Outplay the odds.<br><span>Together.</span></h1>
-              <p class="hero-intro">A home for the curious, the competitive, and everyone finding their way. Every great play starts somewhere.</p>
-              <div class="hero-actions"><a class="button button-primary discord-button" href="https://discord.gg/DKMRnJsqV" target="_blank" rel="noreferrer"><svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>Join our Discord <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10" /></svg></a><a class="text-link" href="#tournament">Explore the tournament <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-7-7 7 7 7-7" /></svg></a></div>
+    <div class="site-shell">
+      <header class="topbar">
+        <a class="logo-link" href="#top" aria-label="ProNoobs Dota home">
+          <img class="brand-logo" src="./assets/pro-noobs-ogre-logo.webp" alt="" width="74" height="74" />
+        </a>
+        <nav aria-label="Main navigation">
+          <a class="about-link" href="#about">About</a>
+          <a href="#tournament">Tournament</a>
+        </nav>
+        <a class="nav-cta" id="sign-in" href="/auth/login">
+          <svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>
+          Sign in with Discord
+        </a>
+        <div class="landing-account" id="signed-in" hidden>
+          <a class="nav-cta" href="/dashboard/">Dashboard</a>
+          <details class="account-menu" id="account-menu">
+            <summary class="account-menu-trigger" aria-label="Account menu">
+              <span class="account-avatar" aria-hidden="true">
+                <span id="account-initial"></span>
+                <img id="account-avatar" alt="" width="26" height="26" hidden />
+              </span>
+              <span class="account-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="account-menu-list">
+              <span class="account-menu-name" id="account-name"></span>
+              <a href="/dashboard/">Open dashboard</a>
+              <a href="/dashboard/my-team">My team</a>
+              <button id="sign-out" type="button">Log out</button>
+              <p id="account-error" role="alert"></p>
             </div>
-          </section>
-          <section class="intro-section" id="about"><div class="section-kicker"><span>01</span><i></i> A DIFFERENT KIND OF ADVANTAGE</div><div class="intro-grid"><h2>Good games are<br>never played <em>alone.</em></h2><p>ProNoobs Dota is for the players who love the game enough to keep getting better. Bring your curiosity, your big ideas, and your best self. There’s always room for one more.</p></div></section>
-          <section class="principles" id="principles"><div class="principles-heading"><div class="section-kicker"><span>02</span><i></i> WHAT WE PLAY BY</div><span class="heading-note">THE GAME IS ALWAYS EVOLVING. SO ARE WE.</span></div><div class="principle-grid">
-            <article class="principle-card glass-panel"><div class="principle-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5 9 3l6 3.5L21 3v14.5L15 21l-6-3.5L3 21z"/><path d="M9 3v14.5M15 6.5V21"/></svg></div><h3>Read the map</h3><p>Spot the opening. Pick the moment. Set the pace.</p></article>
-            <article class="principle-card glass-panel"><div class="principle-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><h3>Fight as one</h3><p>Good calls become great plays when the team moves together.</p></article>
-            <article class="principle-card glass-panel"><div class="principle-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 17.5 3-3L8 5.5 5 8.5l9.5 9Z"/><path d="m13 19 6-6m-9-9 6 6m3.5 5.5 4 4m-14 0 5-5M4 22l5-5m-3.5-3.5 4-4"/></svg></div><h3>Take the opening</h3><p>Turn one good moment into a fight worth remembering.</p></article>
-          </div></section>
-          <section class="tournament" id="tournament" aria-labelledby="tournament-title"><div class="tournament-copy"><div class="tournament-label"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8m-4-4v4m7-14h2a2 2 0 0 1 0 4h-2M5 7H3a2 2 0 0 0 0 4h2"/><path d="M5 3h14v7a7 7 0 0 1-14 0V3Z"/></svg> DOTA 2 · COMMUNITY TOURNAMENT</div><h2 id="tournament-title">Take your place<br><em>in the bracket.</em></h2><p>Got a full five, or still recruiting? Register with the players you have and fill the rest in later.</p><div class="tournament-actions"><a class="button button-tournament button-web" href="/dashboard/register">Register on the web</a><a class="button button-tournament discord-button" href="https://discord.gg/jRNRJW9A7" target="_blank" rel="noreferrer"><svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>Register in Discord <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10" /></svg></a></div></div></section>
-          <section class="closing" aria-labelledby="closing-title"><div class="closing-copy"><p class="closing-eyebrow">GG, WELL PLAYED.</p><h2 id="closing-title">See you in the lane.</h2><p class="closing-caption">Your next match starts with the ProNoobs community.</p></div><a class="button button-primary discord-button" href="https://discord.gg/DKMRnJsqV" target="_blank" rel="noreferrer"><svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>Join our Discord <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10" /></svg></a></section>
-        </main>
-        <footer><a class="wordmark logo-link footer-brand" href="#top" aria-label="ProNoobs Dota home"><img class="brand-logo footer-logo" src="./assets/pro-noobs-ogre-logo.webp" alt="ProNoobs Dota logo featuring Ogre Magi" /></a><span>THE NEXT BIG PLAY STARTS HERE.</span><span>© PRONOOBS DOTA</span></footer>
-      </div>
+          </details>
+        </div>
+        <span class="visually-hidden" id="account-status" role="status"></span>
+      </header>
+      <main id="top" tabindex="-1">
+        <section class="hero" aria-labelledby="hero-title">
+          <div class="hero-copy">
+            <h1 id="hero-title">Outplay the odds.<br /> <span>Together.</span></h1>
+            <p class="hero-intro">ProNoobs is a Dota 2 community for players who want to compete and improve together. You can enter our tournament while you’re still recruiting.</p>
+            <div class="hero-actions">
+              <a class="button button-primary" id="tournament-cta" href="#tournament">
+                <span>View tournament details</span>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+              </a>
+              <a class="button button-secondary" href="https://discord.gg/DKMRnJsqV" target="_blank" rel="noreferrer">
+                <svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>
+                Join our Discord
+              </a>
+            </div>
+          </div>
+        </section>
+        <section class="intro-section" id="about">
+          <div class="intro-grid">
+            <h2>Good games are<br /> never played <em>alone.</em></h2>
+            <p>ProNoobs Dota is for the players who love the game enough to keep getting better. Bring your curiosity, your big ideas, and your best self. There’s always room for one more.</p>
+          </div>
+        </section>
+        <section class="principles" aria-labelledby="principles-title" id="principles">
+          <h2 id="principles-title">What we play by</h2>
+          <div class="principle-grid">
+            <article class="principle-card">
+              <div class="principle-icon">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5 9 3l6 3.5L21 3v14.5L15 21l-6-3.5L3 21z"/><path d="M9 3v14.5M15 6.5V21"/></svg>
+              </div>
+              <h3>Read the map</h3>
+              <p>Spot the opening. Pick the moment. Set the pace.</p>
+            </article>
+            <article class="principle-card">
+              <div class="principle-icon">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </div>
+              <h3>Fight as one</h3>
+              <p>Good calls become great plays when the team moves together.</p>
+            </article>
+            <article class="principle-card">
+              <div class="principle-icon">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 17.5 3-3L8 5.5 5 8.5l9.5 9Z"/><path d="m13 19 6-6m-9-9 6 6m3.5 5.5 4 4m-14 0 5-5M4 22l5-5m-3.5-3.5 4-4"/></svg>
+              </div>
+              <h3>Take the opening</h3>
+              <p>Turn one good moment into a fight worth remembering.</p>
+            </article>
+          </div>
+        </section>
+        <section class="tournament" id="tournament" aria-labelledby="tournament-title" tabindex="-1">
+          <div class="tournament-copy">
+            <p class="tournament-label">Dota 2 community tournament</p>
+            <h2 id="tournament-title">Take your place<br /> <em>in the bracket.</em></h2>
+            <div class="tournament-facts" role="status">
+              <strong id="event-name" hidden></strong>
+              <p id="event-status">Registration status is unavailable. Follow tournament updates on Discord.</p>
+              <p id="event-deadline" hidden>Registration deadline <time></time></p>
+            </div>
+            <p>Captains can enter with the players they have and complete the roster later. To register on the web, sign in with Discord, choose or create your team, and review the roster before submitting.</p>
+            <div class="tournament-actions" id="entry-actions" hidden>
+              <a class="button button-primary" href="/dashboard/register">Register on the web</a>
+              <a class="button button-secondary" href="https://discord.gg/jRNRJW9A7" target="_blank" rel="noreferrer">
+                <svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>
+                Register in Discord
+              </a>
+            </div>
+            <div class="tournament-actions" id="event-follow">
+              <a class="button button-secondary" href="https://discord.gg/DKMRnJsqV" target="_blank" rel="noreferrer">
+                <svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>
+                Join our Discord
+              </a>
+            </div>
+          </div>
+        </section>
+        <section class="closing" aria-labelledby="closing-title">
+          <h2 id="closing-title">See you in the lane.</h2>
+          <p>Your next match starts with the ProNoobs community.</p>
+          <a class="button button-primary" href="https://discord.gg/DKMRnJsqV" target="_blank" rel="noreferrer">
+            <svg class="discord-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#discord-mark"/></svg>
+            Join our Discord
+          </a>
+        </section>
+      </main>
+      <footer>
+        <a class="logo-link" href="#top" aria-label="ProNoobs Dota home">
+          <img class="brand-logo footer-logo" src="./assets/pro-noobs-ogre-logo.webp" alt="" width="54" height="54" />
+        </a>
+        <span>© ProNoobs Dota</span>
+      </footer>
     </div>
-    <script type="importmap">
-      { "imports": {
-        "react": "https://esm.sh/react@19.1.0",
-        "react/jsx-runtime": "https://esm.sh/react@19.1.0/jsx-runtime",
-        "react/jsx-dev-runtime": "https://esm.sh/react@19.1.0/jsx-dev-runtime",
-        "react-dom": "https://esm.sh/react-dom@19.1.0"
-      } }
-    </script>
-    <script type="module" src="./index.js?v=dashboard-account"></script>
+    <script type="module" src="./index.js?v=tournament-ux"></script>
   </body>
 </html>

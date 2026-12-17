@@ -1,6 +1,6 @@
 # ProNoobs Dota
 
-A React landing page served as static files. The page uses React, Framer Motion, and Lucide React from browser ESM CDNs, so it does not need a Node.js build step on the VPS. Keep `index.html`, `index.js`, and `styles.css` together in the document root, along with the `assets/` directory. The HTML also includes a static fallback so the page remains readable before JavaScript loads.
+A static landing page for the ProNoobs Dota community. Keep `index.html`, `index.js`, and `styles.css` together in the document root, along with the `assets/` directory. A small JavaScript module loads tournament status and Discord account controls. The page content and Discord links work without JavaScript.
 
 The theme colors, typography, and glass styles are CSS custom properties at the top of `styles.css`.
 
@@ -124,7 +124,11 @@ location ~ ^/(auth|api|uploads)/ {
 }
 ```
 
-For frontend development, run `pnpm --dir dashboard dev` with the API on port 3000. Use `WEB_ORIGIN=http://localhost:5173` and add that origin's `/auth/callback` redirect in Discord. The Vite server proxies dashboard API requests to Express.
+To preview the landing page and dashboard together, build the dashboard using `pnpm --dir dashboard build`, then run `node preview.mjs` from the repository root. Open [http://localhost:3000](http://localhost:3000). Rebuild the dashboard after dashboard changes.
+
+For tournament data and Discord sign-in in this preview, run the configured API on port 3001 with `WEB_ORIGIN=http://localhost:3000`. In PowerShell, set `$env:PORT = '3001'` and `$env:WEB_ORIGIN = 'http://localhost:3000'` before running `pnpm --dir backend start`. Add `http://localhost:3000/auth/callback` to the local Discord app's redirect URLs. The preview forwards `/api/`, `/auth/`, and `/uploads/` to that API.
+
+For dashboard-only development, run `pnpm --dir dashboard dev` with the API on port 3000. Use `WEB_ORIGIN=http://localhost:5173` and add that origin's `/auth/callback` redirect in Discord. The Vite server proxies dashboard API requests to Express.
 
 See [`bot/README.md`](bot/README.md) for Discord application setup and Ubuntu service deployment.
 
